@@ -11,10 +11,13 @@ module.exports = async function handler(req, res) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch (e) { body = {}; }
   }
-  const { fileId, fileName, pin } = body || {};
+  const { fileId, fileName, pin, verifyOnly } = body || {};
   if (typeof pin !== 'string' || pin.length === 0 || pin.length > 32 || !safeEqual(pin.trim(), secretPin.trim())) {
     await new Promise(r => setTimeout(r, 600));
     return res.status(401).json({ error: 'Invalid PIN' });
+  }
+  if (verifyOnly === true) {
+    return res.status(200).json({ ok: true });
   }
   if (!fileId || !/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
     return res.status(400).json({ error: 'Invalid file id' });
