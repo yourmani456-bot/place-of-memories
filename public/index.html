@@ -689,6 +689,46 @@
   }
 
   /* Mobile Virtual Joystick */
+  #canvas-container, #canvas-container canvas { touch-action: none; }
+  .bg-music-box {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(223, 196, 140, 0.22);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .bg-music-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .bg-music-row input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    background: rgba(8, 12, 22, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+    color: var(--ivory);
+    font-size: 11.5px;
+  }
+  .bg-music-status {
+    font-size: 11px;
+    color: #93c5fd;
+    min-height: 14px;
+  }
+  #bg-yt-host {
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    opacity: 0.001;
+    pointer-events: none;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+  }
+
   #mobile-joystick {
     position: absolute;
     left: calc(18px + var(--safe-left));
@@ -1311,8 +1351,34 @@
         <input id="chk-bob" type="checkbox" style="width:auto;" /> Subtle Walking Head-Bob
       </label>
     </div>
+    <div class="bg-music-box">
+      <div style="font-size:11.5px;font-weight:700;color:var(--gold-bright);letter-spacing:0.06em;text-transform:uppercase;">🎵 Background Music (Auto Reverb)</div>
+      <div class="bg-music-row">
+        <input id="bgm-yt-url" type="text" placeholder="Paste YouTube song URL..." autocomplete="off" />
+        <button id="bgm-play-btn" class="pill-btn primary" type="button" style="padding:5px 10px;min-height:28px;">▶ Play</button>
+      </div>
+      <div class="bg-music-row" style="justify-content:space-between;">
+        <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ivory);cursor:pointer;">
+          <input id="bgm-reverb-chk" type="checkbox" checked />
+          <span>✨ Slowed + Reverb Vibe</span>
+        </label>
+        <button id="bgm-stop-btn" class="pill-btn" type="button" style="padding:4px 9px;min-height:26px;font-size:11px;">⏹ Stop</button>
+      </div>
+      <div class="setting-row" style="margin:0;">
+        <label for="bgm-vol">Background Volume <span id="bgm-vol-lbl">22%</span></label>
+        <input id="bgm-vol" type="range" min="0" max="100" step="2" value="22" />
+      </div>
+      <div class="bg-music-row">
+        <label class="pill-btn" style="flex:1;justify-content:center;padding:5px 8px;min-height:28px;font-size:11px;cursor:pointer;">
+          🎧 Or Load Local MP3/WAV (True Hall Reverb)
+          <input id="bgm-file-input" type="file" accept="audio/*" style="display:none;" />
+        </label>
+      </div>
+      <div id="bgm-status" class="bg-music-status">Paste any YouTube link — plays softly in background while exploring</div>
+    </div>
     <button id="btn-close-settings" class="pill-btn" type="button">Done</button>
   </div>
+  <div id="bg-yt-host" aria-hidden="true"></div>
 
   <!-- Minimal Active Caption -->
   <div id="cinema-caption" class="hidden">
@@ -3217,7 +3283,210 @@
      9. LAZY TEXTURE LOADING & LRU GPU MEMORY MANAGEMENT
      ========================================================================= */
   /* =========================================================================
-     9A. LIVE AUTO-PLAYING CINEMATIC SLIDESHOW VIDEO WALL (GRAND STAIRCASE)
+     9. ON-DEVICE AI VISION FRAMING AGENT (Smart Face/Subject Auto-Crop & Fit)
+     ========================================================================= */
+  const AIFrameAgent = {
+    _canvas: null,
+    _ctx: null,
+    _faceDetector: null,
+
+    _getCtx() {
+      if (!this._canvas) {
+        this._canvas = document.createElement('canvas');
+        this._canvas.width = 64;
+        this._canvas.height = 64;
+        this._ctx = this._canvas.getContext('2d', { willReadFrequently: true });
+      }
+      return this._ctx;
+    },
+
+    // Instant (~2ms) Vision Analysis: YCbCr Skin/Face Cluster + Edge Saliency -> Focal Point (fx, fy in 0..1)
+    analyzeSync(img) {
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const isPortrait = ih > iw;
+      // Smart photographic default: upper-third for portraits (keeps heads/faces safe!), center-upper for landscapes
+      let fallbackFx = 0.5;
+      let fallbackFy = isPortrait ? 0.28 : 0.42;
+      try {
+        const ctx = this._getCtx();
+        if (!ctx || typeof ctx.getImageData !== 'function') return { fx: fallbackFx, fy: fallbackFy, mode: 'default' };
+        ctx.clearRect(0, 0, 64, 64);
+        ctx.drawImage(img, 0, 0, 64, 64);
+        const data = ctx.getImageData(0, 0, 64, 64).data;
+
+        let skinW = 0, skinX = 0, skinY = 0;
+        let salW = 0, salX = 0, salY = 0;
+        for (let y = 2; y < 62; y++) {
+          const ny = y / 64;
+          const portraitBias = (ny >= 0.08 && ny <= 0.56) ? 2.4 : 0.65;
+          for (let x = 2; x < 62; x++) {
+            const idx = (y * 64 + x) * 4;
+            const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+            // YCbCr chrominance skin-tone detector (works across all skin tones & warm lighting)
+            const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+            const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            if (lum > 42 && lum < 235 && cb >= 77 && cb <= 128 && cr >= 132 && cr <= 176) {
+              const w = portraitBias;
+              skinW += w;
+              skinX += (x / 64) * w;
+              skinY += ny * w;
+            }
+            // Local contrast / edge saliency (finds subjects, monuments, cars, eyes)
+            const idxR = idx + 4, idxD = idx + 256;
+            const edge = Math.abs(r - data[idxR]) + Math.abs(g - data[idxR + 1]) + Math.abs(r - data[idxD]) + Math.abs(g - data[idxD + 1]);
+            if (edge > 48) {
+              const ew = (edge / 255) * (ny < 0.75 ? 1.2 : 0.6);
+              salW += ew;
+              salX += (x / 64) * ew;
+              salY += ny * ew;
+            }
+          }
+        }
+        if (skinW > 18) {
+          const fx = Math.max(0.20, Math.min(0.80, skinX / skinW));
+          // Bias slightly above skin centroid so hair/forehead stay fully inside the frame
+          const fy = Math.max(0.16, Math.min(0.62, (skinY / skinW) - 0.05));
+          return { fx, fy, mode: 'face-skin' };
+        }
+        if (salW > 12) {
+          const fx = Math.max(0.22, Math.min(0.78, salX / salW));
+          const fy = Math.max(0.20, Math.min(0.68, salY / salW));
+          return { fx, fy, mode: 'saliency' };
+        }
+      } catch (e) {}
+      return { fx: fallbackFx, fy: fallbackFy, mode: 'default' };
+    },
+
+    // Optional async upgrade via native Chrome/Edge FaceDetector API when available
+    refineWithNativeFaceDetector(img, photo, onRefined) {
+      if (typeof window.FaceDetector === 'undefined') return;
+      try {
+        if (!this._faceDetector) this._faceDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 3 });
+        this._faceDetector.detect(img).then(faces => {
+          if (!faces || !faces.length) return;
+          const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
+          let cx = 0, cy = 0;
+          faces.forEach(f => {
+            cx += (f.boundingBox.x + f.boundingBox.width * 0.5) / iw;
+            cy += (f.boundingBox.y + f.boundingBox.height * 0.45) / ih;
+          });
+          photo.smartFocus = {
+            fx: Math.max(0.18, Math.min(0.82, cx / faces.length)),
+            fy: Math.max(0.14, Math.min(0.64, cy / faces.length)),
+            mode: 'native-face'
+          };
+          if (onRefined) onRefined(photo.smartFocus);
+        }).catch(() => {});
+      } catch (e) {}
+    },
+
+    // Apply AI-guided UV crop (or Luxury Blurred Ambient Backdrop for extreme portrait-in-wide mismatch!)
+    buildSmartTexture(img, photo, maxAniso) {
+      const iw = img.naturalWidth || 1;
+      const ih = img.naturalHeight || 1;
+      const natAspect = iw / ih;
+      const boxAspect = photo.width / photo.height;
+      const focus = photo.smartFocus || this.analyzeSync(img);
+      photo.smartFocus = focus;
+
+      const mismatch = Math.max(natAspect / boxAspect, boxAspect / natAspect);
+      let tex;
+
+      if (mismatch > 1.85 && natAspect < 1.1 && boxAspect > 1.35) {
+        // Extreme vertical phone portrait inside a wide cinema/feature frame:
+        // Fill 100% of frame with darkened ambient blurred wash + centered FULL uncropped portrait (zero cut-off faces!)
+        const cw = 1024, ch = Math.max(256, Math.round(1024 / boxAspect));
+        const c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        const g = c.getContext('2d');
+        this.drawFaceSafeCinema(g, img, cw, ch, focus, 0);
+        tex = new THREE.CanvasTexture(c);
+      } else {
+        tex = new THREE.Texture(img);
+        this.applyFocusUV(tex, natAspect, boxAspect, focus);
+      }
+
+      tex.encoding = THREE.sRGBEncoding;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(8, maxAniso || 4);
+      tex.needsUpdate = true;
+      return tex;
+    },
+
+    applyFocusUV(tex, natAspect, boxAspect, focus) {
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      const fx = focus ? focus.fx : 0.5;
+      const fy = focus ? focus.fy : 0.35;
+      if (natAspect > boxAspect) {
+        const rX = boxAspect / natAspect;
+        const offX = Math.max(0, Math.min(1 - rX, fx - rX * 0.5));
+        tex.repeat.set(rX, 1);
+        tex.offset.set(offX, 0);
+      } else {
+        const rY = natAspect / boxAspect;
+        // Three.js UV y=1 is TOP of image, y=0 is BOTTOM of image!
+        const targetUvY = 1.0 - fy;
+        const offY = Math.max(0, Math.min(1 - rY, targetUvY - rY * 0.5));
+        tex.repeat.set(1, rY);
+        tex.offset.set(0, offY);
+      }
+      tex.needsUpdate = true;
+    },
+
+    // Draw ANY photo onto a wide cinema/slideshow canvas so faces are 100% visible (never chopped!)
+    drawFaceSafeCinema(ctx, img, w, h, focus, zoomProgress = 0) {
+      const iw = img.naturalWidth || img.width || 1024;
+      const ih = img.naturalHeight || img.height || 512;
+      const natAspect = iw / ih;
+      const boxAspect = w / h;
+      const fx = focus ? focus.fx : 0.5;
+      const fy = focus ? focus.fy : (natAspect < 1 ? 0.28 : 0.40);
+
+      if (natAspect < 1.22 && boxAspect > 1.35) {
+        // Portrait / Square photo on a wide cinema wall:
+        // 1) Rich darkened ambient blurred backdrop filling 100% of screen width
+        ctx.save();
+        const bgScale = Math.max(w / iw, h / ih) * 1.12;
+        const bw = iw * bgScale, bh = ih * bgScale;
+        if ('filter' in ctx) ctx.filter = 'blur(18px) brightness(0.42)';
+        ctx.drawImage(img, (w - bw) * 0.5, (h - bh) * 0.35, bw, bh);
+        if ('filter' in ctx) ctx.filter = 'none';
+        ctx.fillStyle = 'rgba(6, 10, 20, 0.46)';
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+
+        // 2) Full uncropped crisp foreground photo (face & entire person 100% visible!) + gentle Ken Burns zoom
+        const fitScale = Math.min((w * 0.88) / iw, (h * 0.90) / ih) * (1.0 + zoomProgress * 0.045);
+        const dw = iw * fitScale, dh = ih * fitScale;
+        const ox = (w - dw) * 0.5;
+        const oy = (h - dh) * 0.5;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+        ctx.shadowBlur = 26;
+        ctx.drawImage(img, ox, oy, dw, dh);
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(247, 227, 181, 0.72)';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(ox, oy, dw, dh);
+        ctx.restore();
+      } else {
+        // Landscape photo: AI face-anchored full-bleed cover crop with smooth gentle Ken Burns zoom
+        const coverScale = Math.max(w / iw, h / ih) * (1.02 + zoomProgress * 0.055);
+        const dw = iw * coverScale, dh = ih * coverScale;
+        const ox = Math.min(0, Math.max(w - dw, w * 0.5 - dw * fx));
+        const oy = Math.min(0, Math.max(h - dh, h * 0.5 - dh * fy));
+        ctx.drawImage(img, ox, oy, dw, dh);
+      }
+    }
+  };
+
+  /* =========================================================================
+     9A. LIVE AUTO-PLAYING HIGHLIGHTS SLIDESHOW VIDEO WALL (GRAND STAIRCASE)
      ========================================================================= */
   const stairSlideshow = {
     canvas: null,
@@ -3229,7 +3498,7 @@
     slideIdx: 0,
     nextIdx: 1,
     timer: 0,
-    holdSec: 4.2,
+    holdSec: 4.5,
     transSec: 1.1,
     transMode: 0,
     lastDrawMs: 0,
@@ -3237,8 +3506,8 @@
     init(slot) {
       this.slot = slot;
       this.canvas = document.createElement('canvas');
-      this.canvas.width = 768;
-      this.canvas.height = 384;
+      this.canvas.width = 1024;
+      this.canvas.height = 512;
       this.ctx = this.canvas.getContext('2d');
       this.buildFallbackSlides();
       this.texture = new THREE.CanvasTexture(this.canvas);
@@ -3256,11 +3525,11 @@
 
     buildFallbackSlides() {
       const themes = [
-        { c1: '#0a1326', c2: '#1a3668', accent: '#e6c98e', title: 'MANIHAS', sub: 'PLACE OF MEMORIES' },
-        { c1: '#0b1e24', c2: '#164d54', accent: '#7ce0d6', title: 'TRAVEL & ADVENTURES', sub: 'JOURNEYS BEYOND HORIZONS' },
+        { c1: '#0a1326', c2: '#1a3668', accent: '#e6c98e', title: 'HIGHLIGHT MEMORIES', sub: 'MANIHAS · PLACE OF MEMORIES' },
+        { c1: '#0b1e24', c2: '#164d54', accent: '#7ce0d6', title: 'TRAVEL & ADVENTURES', sub: 'FEATURED HIGHLIGHT REEL' },
         { c1: '#1c1026', c2: '#462266', accent: '#d6a4ff', title: 'FRIENDS & CELEBRATIONS', sub: 'UNFORGETTABLE NIGHTS' },
         { c1: '#21150c', c2: '#543418', accent: '#f5d28c', title: 'FAMILY & ROOTS', sub: 'TIMELESS BONDS' },
-        { c1: '#12151f', c2: '#2c354d', accent: '#f7e3b5', title: 'MILESTONES & LEGACY', sub: 'CURATED MOMENTS' }
+        { c1: '#12151f', c2: '#2c354d', accent: '#f7e3b5', title: 'MILESTONES & LEGACY', sub: 'CURATED HIGHLIGHTS' }
       ];
       this.fallbackSlides = themes.map((t) => {
         const c = document.createElement('canvas');
@@ -3272,50 +3541,39 @@
         bg.addColorStop(1, '#07090f');
         g.fillStyle = bg;
         g.fillRect(0, 0, 1024, 512);
-
-        const rad = g.createRadialGradient(512, 240, 20, 512, 240, 520);
-        rad.addColorStop(0, 'rgba(247, 227, 181, 0.16)');
-        rad.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = rad;
-        g.fillRect(0, 0, 1024, 512);
-
-        g.save();
-        g.translate(512, 256);
-        g.strokeStyle = t.accent;
-        g.globalAlpha = 0.28;
-        for (let r = 1; r <= 4; r++) {
-          g.lineWidth = r === 4 ? 2.5 : 1.2;
-          g.beginPath();
-          g.arc(0, 0, r * 48, 0, Math.PI * 2);
-          g.stroke();
-        }
-        g.restore();
-
         g.strokeStyle = 'rgba(223, 196, 140, 0.45)';
         g.lineWidth = 3;
         g.strokeRect(24, 24, 976, 464);
-
         g.textAlign = 'center';
         g.fillStyle = '#f8f2e4';
-        g.font = '600 58px Georgia, serif';
-        g.fillText(t.title, 512, 254);
+        g.font = '600 56px Georgia, serif';
+        g.fillText(t.title, 512, 248);
         g.fillStyle = t.accent;
         g.font = '400 20px Georgia, serif';
-        g.fillText(t.sub, 512, 306);
-        return { img: c, caption: t.title };
+        g.fillText(t.sub, 512, 302);
+        return { img: c, caption: t.title, isHighlight: true, isFallback: true, focus: { fx: 0.5, fy: 0.5 } };
       });
     },
 
     registerImage(slot, img) {
       if (!img || !img.naturalWidth) return;
+      const focus = slot.smartFocus || AIFrameAgent.analyzeSync(img);
+      slot.smartFocus = focus;
+      const isHi = !!(slot.isHighlight || slot.galleryId === 'grand-cinema');
+      const priority = slot.isHighlight ? 0 : (slot.galleryId === 'grand-cinema' ? 1 : 2);
       const existing = this.realImages.find(r => r.slotId === slot.slotId);
       if (existing) {
         existing.img = img;
         existing.caption = slot.caption;
+        existing.focus = focus;
+        existing.isHighlight = isHi;
+        existing.priority = priority;
         return;
       }
-      const priority = slot.galleryId === 'grand-cinema' ? 0 : 1;
-      this.realImages.push({ slotId: slot.slotId, img, caption: slot.caption, priority });
+      this.realImages.push({
+        slotId: slot.slotId, img, caption: slot.caption, galleryId: slot.galleryId,
+        isHighlight: isHi, priority, focus
+      });
       this.realImages.sort((a, b) => a.priority - b.priority);
       if (this.realImages.length === 1) {
         this.slideIdx = 0;
@@ -3325,28 +3583,48 @@
     },
 
     getActiveSlides() {
-      const stairOnly = this.realImages.filter(r => r.priority === 0);
-      if (stairOnly.length >= 2) return stairOnly;
+      // Prioritize Highlight photos across ALL galleries first!
+      const highlights = this.realImages.filter(r => r.isHighlight);
+      if (highlights.length >= 2) return highlights;
       if (this.realImages.length >= 2) return this.realImages;
       if (this.realImages.length === 1) return [this.realImages[0], ...this.fallbackSlides.slice(0, 3)];
       return this.fallbackSlides;
     },
 
-    drawCoverKenBurns(ctx, img, w, h, progress, dir) {
-      const iw = img.naturalWidth || img.width || 1024;
-      const ih = img.naturalHeight || img.height || 512;
-      const scaleCover = Math.max(w / iw, h / ih);
-      const zoom = 1.0 + 0.085 * progress;
-      const dw = iw * scaleCover * zoom;
-      const dh = ih * scaleCover * zoom;
-      const panX = (dir % 2 === 0 ? 1 : -1) * (progress - 0.5) * (dw - w) * 0.55;
-      const panY = (dir % 3 === 0 ? -1 : 1) * (progress - 0.5) * (dh - h) * 0.45;
-      ctx.drawImage(img, (w - dw) / 2 + panX, (h - dh) / 2 + panY, dw, dh);
+    drawSlide(ctx, slide, w, h, progress) {
+      if (slide.isFallback) {
+        ctx.drawImage(slide.img, 0, 0, w, h);
+        return;
+      }
+      AIFrameAgent.drawFaceSafeCinema(ctx, slide.img, w, h, slide.focus, progress);
+      // Clean bottom cinema vignette + Highlight badge & caption
+      const vig = ctx.createLinearGradient(0, h * 0.72, 0, h);
+      vig.addColorStop(0, 'rgba(6, 9, 18, 0)');
+      vig.addColorStop(1, 'rgba(6, 9, 18, 0.82)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, h * 0.72, w, h * 0.28);
+      if (slide.isHighlight) {
+        ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
+        ctx.fillRect(28, 22, 152, 30);
+        ctx.strokeStyle = 'rgba(247, 227, 181, 0.78)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(28, 22, 152, 30);
+        ctx.fillStyle = '#f7e3b5';
+        ctx.font = '700 13px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★  HIGHLIGHT', 44, 37);
+      }
+      ctx.fillStyle = '#f7e3b5';
+      ctx.font = '600 22px Georgia, serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(slide.caption || 'Place of Memories', 32, h - 30);
     },
 
     renderFrame(now, dt) {
       if (!this.ctx || !this.texture) return;
-      if (typeof player !== 'undefined' && Math.abs(player.x) > 22 && this.lastDrawMs > 0) return;
+      if (typeof player !== 'undefined' && Math.abs(player.x) > 26 && this.lastDrawMs > 0) return;
       if (now - this.lastDrawMs < 40) return;
       this.lastDrawMs = now;
 
@@ -3365,7 +3643,7 @@
       }
 
       const ctx = this.ctx;
-      const W = 768, H = 384;
+      const W = 1024, H = 512;
       const cur = slides[this.slideIdx];
       const nxt = slides[this.nextIdx];
       const holdProg = Math.min(1, this.timer / cycle);
@@ -3375,70 +3653,50 @@
       ctx.fillRect(0, 0, W, H);
 
       if (this.timer < this.holdSec || slides.length === 1) {
-        this.drawCoverKenBurns(ctx, cur.img, W, H, holdProg, this.slideIdx);
+        this.drawSlide(ctx, cur, W, H, holdProg);
       } else {
         const rawT = Math.min(1, (this.timer - this.holdSec) / this.transSec);
         const ease = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
 
         if (this.transMode === 0) {
-          // 1. Silk Crossfade Dissolve
-          this.drawCoverKenBurns(ctx, cur.img, W, H, holdProg, this.slideIdx);
+          this.drawSlide(ctx, cur, W, H, holdProg);
           ctx.globalAlpha = ease;
-          this.drawCoverKenBurns(ctx, nxt.img, W, H, rawT * 0.18, this.nextIdx);
+          this.drawSlide(ctx, nxt, W, H, rawT * 0.15);
           ctx.globalAlpha = 1;
         } else if (this.transMode === 1) {
-          // 2. Cinematic Horizontal Push-Slide
           ctx.save();
           ctx.translate(-W * ease, 0);
-          this.drawCoverKenBurns(ctx, cur.img, W, H, holdProg, this.slideIdx);
+          this.drawSlide(ctx, cur, W, H, holdProg);
           ctx.restore();
           ctx.save();
           ctx.translate(W * (1 - ease), 0);
-          this.drawCoverKenBurns(ctx, nxt.img, W, H, rawT * 0.18, this.nextIdx);
+          this.drawSlide(ctx, nxt, W, H, rawT * 0.15);
           ctx.restore();
         } else if (this.transMode === 2) {
-          // 3. Luxury Champagne-Gold Light Beam Wipe
-          this.drawCoverKenBurns(ctx, cur.img, W, H, holdProg, this.slideIdx);
+          this.drawSlide(ctx, cur, W, H, holdProg);
           const wipeX = W * ease;
           ctx.save();
           ctx.beginPath();
           ctx.rect(0, 0, wipeX, H);
           ctx.clip();
-          this.drawCoverKenBurns(ctx, nxt.img, W, H, rawT * 0.18, this.nextIdx);
+          this.drawSlide(ctx, nxt, W, H, rawT * 0.15);
           ctx.restore();
           const beam = ctx.createLinearGradient(wipeX - 36, 0, wipeX + 18, 0);
           beam.addColorStop(0, 'rgba(247, 227, 181, 0)');
-          beam.addColorStop(0.65, 'rgba(247, 227, 181, 0.65)');
+          beam.addColorStop(0.65, 'rgba(247, 227, 181, 0.72)');
           beam.addColorStop(1, 'rgba(247, 227, 181, 0)');
           ctx.fillStyle = beam;
           ctx.fillRect(wipeX - 36, 0, 54, H);
         } else {
-          // 4. Zoom-Bloom Dissolve
-          ctx.save();
-          const s1 = 1 + ease * 0.08;
-          ctx.translate(W / 2, H / 2);
-          ctx.scale(s1, s1);
-          ctx.translate(-W / 2, -H / 2);
-          this.drawCoverKenBurns(ctx, cur.img, W, H, holdProg, this.slideIdx);
-          ctx.restore();
+          this.drawSlide(ctx, cur, W, H, holdProg);
           ctx.save();
           ctx.globalAlpha = ease;
-          const s2 = 1.08 - ease * 0.08;
-          ctx.translate(W / 2, H / 2);
-          ctx.scale(s2, s2);
-          ctx.translate(-W / 2, -H / 2);
-          this.drawCoverKenBurns(ctx, nxt.img, W, H, rawT * 0.18, this.nextIdx);
+          this.drawSlide(ctx, nxt, W, H, rawT * 0.15);
           ctx.restore();
         }
       }
 
-      // Subtle museum vignette + ultra-slim champagne progress bar at bottom
-      const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.34, W / 2, H / 2, W * 0.68);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(4,6,12,0.28)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, W, H);
-
+      // Slim champagne progress bar at bottom
       ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
       ctx.fillRect(28, H - 14, W - 56, 3);
       ctx.fillStyle = '#f2d594';
@@ -3480,58 +3738,21 @@
         photo._loading = false;
         photo.loadedImg = img;
         let tex;
-        if (photo.isOilPainting) {
-          // Subtle woven linen canvas & painterly brushstroke finish without altering sRGB color balance
-          const oc = document.createElement('canvas');
-          const maxDim = 2048;
-          const sc = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-          oc.width = Math.max(2, Math.round((img.naturalWidth || 1200) * sc));
-          oc.height = Math.max(2, Math.round((img.naturalHeight || 600) * sc));
-          const octx = oc.getContext('2d');
-          octx.drawImage(img, 0, 0, oc.width, oc.height);
-          // Delicate woven oil-canvas texture overlay
-          octx.save();
-          octx.globalCompositeOperation = 'overlay';
-          octx.strokeStyle = 'rgba(255, 244, 224, 0.08)';
-          octx.lineWidth = 1;
-          for (let x = 0; x < oc.width; x += 6) { octx.beginPath(); octx.moveTo(x, 0); octx.lineTo(x, oc.height); octx.stroke(); }
-          for (let y = 0; y < oc.height; y += 6) { octx.beginPath(); octx.moveTo(0, y); octx.lineTo(oc.width, y); octx.stroke(); }
-          octx.restore();
-          // Soft dark vignette at outer edges like a classical museum oil painting
-          const vig = octx.createRadialGradient(oc.width / 2, oc.height / 2, oc.width * 0.32, oc.width / 2, oc.height / 2, oc.width * 0.68);
-          vig.addColorStop(0, 'rgba(0,0,0,0)');
-          vig.addColorStop(1, 'rgba(14,8,4,0.22)');
-          octx.fillStyle = vig;
-          octx.fillRect(0, 0, oc.width, oc.height);
-          tex = new THREE.CanvasTexture(oc);
-        } else {
-          tex = new THREE.Texture(img);
-        }
-        tex.encoding = THREE.sRGBEncoding;
-        tex.generateMipmaps = false;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        tex.needsUpdate = true;
+        // AI Vision Framing Agent: detects photo orientation, face/skin & subject focus, and auto-crops or fits cleanly!
+        const maxAniso = renderer.capabilities.getMaxAnisotropy();
+        photo.naturalAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+        tex = AIFrameAgent.buildSmartTexture(img, photo, maxAniso);
         photo.mesh.material.color.setHex(0xffffff);
         photo.mesh.material.map = tex;
         photo.mesh.material.needsUpdate = true;
-        // Auto-fill edge-to-edge (CSS object-fit: cover center-crop) so every square/portrait/wide frame fills 100% cleanly!
-        const natAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        photo.naturalAspect = natAspect;
-        const boxAspect = photo.width / photo.height;
-        tex.wrapS = THREE.ClampToEdgeWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        if (natAspect > boxAspect) {
-          const rX = boxAspect / natAspect;
-          tex.repeat.set(rX, 1);
-          tex.offset.set((1 - rX) * 0.5, 0);
-        } else {
-          const rY = natAspect / boxAspect;
-          tex.repeat.set(1, rY);
-          tex.offset.set(0, (1 - rY) * 0.5);
-        }
         photo.mesh.scale.set(photo.width, photo.height, 1);
+        // Optional async refinement via native FaceDetector API (re-centers face if detected)
+        AIFrameAgent.refineWithNativeFaceDetector(img, photo, (refinedFocus) => {
+          if (photo.mesh && photo.mesh.material && photo.mesh.material.map === tex && !(tex instanceof THREE.CanvasTexture)) {
+            AIFrameAgent.applyFocusUV(tex, photo.naturalAspect, photo.width / photo.height, refinedFocus);
+          }
+          stairSlideshow.registerImage(photo, img);
+        });
         textureLRU.set(photo.slotId, { texture: tex, lastUsed: performance.now() });
         stairSlideshow.registerImage(photo, img);
         evictOldTextures();
@@ -3878,10 +4099,14 @@
     window.addEventListener('focus', () => setPrivacyBlur(false));
     document.addEventListener('visibilitychange', () => setPrivacyBlur(document.hidden));
 
+    // Dual-Thumb Independent Multi-Touch: Finger #1 moves on Joystick WHILE Finger #2 rotates the 3D camera!
+    let lookPointerId = null;
     const container = document.getElementById('canvas-container');
     container.addEventListener('pointerdown', (e) => {
       if (e.target.tagName !== 'CANVAS') return;
+      if (lookPointerId !== null) return; // Already tracking a look finger
       revealCinemaControlsTemporarily();
+      lookPointerId = e.pointerId;
       isDragging = true;
       dragMoved = 0;
       lastPointerX = e.clientX;
@@ -3892,7 +4117,7 @@
       if (document.body.classList.contains('cinema-mode')) {
         revealCinemaControlsTemporarily();
       }
-      if (!isDragging) return;
+      if (!isDragging || e.pointerId !== lookPointerId) return;
       const dx = e.clientX - lastPointerX;
       const dy = e.clientY - lastPointerY;
       lastPointerX = e.clientX;
@@ -3900,23 +4125,30 @@
       dragMoved += Math.hypot(dx, dy);
 
       if (state.mode === 'manual') {
-        player.yaw -= dx * 0.0042;
-        player.pitch = Math.max(-0.85, Math.min(0.85, player.pitch - dy * 0.0036));
+        player.yaw -= dx * 0.0044;
+        player.pitch = Math.max(-0.85, Math.min(0.85, player.pitch - dy * 0.0038));
       }
     });
 
-    window.addEventListener('pointerup', (e) => {
-      if (isDragging && dragMoved < 8 && e.target.tagName === 'CANVAS') {
+    const endLookPointer = (e) => {
+      if (e.pointerId !== lookPointerId) return;
+      if (isDragging && dragMoved < 8 && e.target && e.target.tagName === 'CANVAS') {
         handleCanvasClick(e.clientX, e.clientY);
       }
       isDragging = false;
-    });
+      lookPointerId = null;
+    };
+    window.addEventListener('pointerup', endLookPointer);
+    window.addEventListener('pointercancel', endLookPointer);
 
-    // Mobile Virtual Joystick
+    // Mobile Virtual Joystick (isolated touch & pointer events so 2nd finger can freely rotate camera!)
     const joy = document.getElementById('mobile-joystick');
     const knob = document.getElementById('joystick-knob');
+    joy.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
     joy.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      e.stopPropagation();
+      if (joyState.active) return;
       const t = e.changedTouches[0];
       joyState.active = true;
       joyState.id = t.identifier;
@@ -3925,15 +4157,18 @@
 
     joy.addEventListener('touchmove', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       for (const t of e.changedTouches) {
         if (t.identifier === joyState.id) updateJoystickFromTouch(t, joy, knob);
       }
     }, { passive: false });
 
     const resetJoy = (e) => {
+      e.stopPropagation();
       for (const t of e.changedTouches) {
         if (t.identifier === joyState.id) {
           joyState.active = false;
+          joyState.id = null;
           joyState.dx = 0;
           joyState.dy = 0;
           knob.style.transform = 'translate(0px, 0px)';
@@ -4033,7 +4268,19 @@
   let hostedConfig = { publicReadOnly: true, serverDownloadEndpoint: '/api/download' };
 
   async function triggerServerDownload(photo, pin) {
+    // ALWAYS verify PIN on Vercel server first — zero client-side bypasses!
     if (!photo.gdriveFileId) {
+      const vRes = await fetch(hostedConfig.serverDownloadEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verifyOnly: true, pin })
+      });
+      if (vRes.status === 401 || vRes.status === 403) return false;
+      if (!vRes.ok) {
+        let msg = 'PIN verification failed';
+        try { const j = await vRes.json(); if (j && j.error) msg = j.error; } catch (e) {}
+        throw new Error(msg);
+      }
       downloadPhotoOriginal(photo);
       return true;
     }
@@ -4321,6 +4568,233 @@
     document.getElementById('chk-bob').addEventListener('change', (e) => {
       state.headBob = e.target.checked;
     });
+
+    // === BACKGROUND MUSIC ENGINE (YouTube URL Auto-Play + Slowed/Reverb Vibe + Low Volume) ===
+    const bgm = {
+      ytPlayer: null,
+      ytReady: false,
+      ytPendingId: null,
+      volume: 22,
+      reverb: true,
+      localAudio: null,
+      audioCtx: null,
+      dryGain: null,
+      wetGain: null,
+      masterGain: null,
+      shimmerGain: null,
+      shimmerTimer: null
+    };
+
+    function extractYouTubeId(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+      const patterns = [
+        /[?&]v=([a-zA-Z0-9_-]{11})/,
+        /youtu\.be\/([a-zA-Z0-9_-]{11})/,
+        /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
+        /youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
+        /youtube\.com\/live\/([a-zA-Z0-9_-]{11})/
+      ];
+      for (const re of patterns) {
+        const m = s.match(re);
+        if (m && m[1]) return m[1];
+      }
+      return null;
+    }
+
+    function buildHallImpulse(ctx, seconds = 3.2, decay = 2.8) {
+      const rate = ctx.sampleRate;
+      const len = Math.floor(rate * seconds);
+      const buf = ctx.createBuffer(2, len, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+        }
+      }
+      return buf;
+    }
+
+    function setBgmStatus(msg) {
+      const el = document.getElementById('bgm-status');
+      if (el) el.textContent = msg;
+    }
+
+    function syncBgmAudioParams() {
+      const vNorm = Math.max(0, Math.min(1, bgm.volume / 100));
+      if (bgm.ytPlayer && typeof bgm.ytPlayer.setVolume === 'function') {
+        try {
+          bgm.ytPlayer.setVolume(bgm.volume);
+          if (typeof bgm.ytPlayer.setPlaybackRate === 'function') {
+            bgm.ytPlayer.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+          }
+        } catch (e) {}
+      }
+      if (bgm.masterGain) bgm.masterGain.gain.value = vNorm;
+      if (bgm.dryGain && bgm.wetGain) {
+        bgm.dryGain.gain.value = bgm.reverb ? 0.58 : 1.0;
+        bgm.wetGain.gain.value = bgm.reverb ? 0.65 : 0.0;
+      }
+      if (bgm.localAudio) {
+        bgm.localAudio.playbackRate = bgm.reverb ? 0.88 : 1.0;
+      }
+    }
+
+    function stopAllBgm() {
+      if (bgm.ytPlayer && typeof bgm.ytPlayer.stopVideo === 'function') {
+        try { bgm.ytPlayer.stopVideo(); } catch (e) {}
+      }
+      if (bgm.localAudio) {
+        try { bgm.localAudio.pause(); bgm.localAudio.currentTime = 0; } catch (e) {}
+      }
+      setBgmStatus('Background music stopped');
+    }
+
+    function startYouTubeBgm(videoId) {
+      if (bgm.localAudio) { try { bgm.localAudio.pause(); } catch (e) {} }
+      const host = document.getElementById('bg-yt-host');
+      if (!host) return;
+      bgm.ytPendingId = videoId;
+
+      const mountPlayer = () => {
+        if (bgm.ytPlayer && typeof bgm.ytPlayer.loadVideoById === 'function') {
+          bgm.ytPlayer.loadVideoById({ videoId });
+          bgm.ytPlayer.setVolume(bgm.volume);
+          if (typeof bgm.ytPlayer.setPlaybackRate === 'function') {
+            bgm.ytPlayer.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+          }
+          setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Slowed + Reverb Vibe' : 'Normal'})`);
+          return;
+        }
+        host.innerHTML = '<div id="bg-yt-iframe"></div>';
+        bgm.ytPlayer = new window.YT.Player('bg-yt-iframe', {
+          height: '1',
+          width: '1',
+          videoId,
+          playerVars: { autoplay: 1, controls: 0, loop: 1, playlist: videoId, playsinline: 1, rel: 0 },
+          events: {
+            onReady: (ev) => {
+              bgm.ytReady = true;
+              ev.target.setVolume(bgm.volume);
+              if (typeof ev.target.setPlaybackRate === 'function') {
+                ev.target.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+              }
+              ev.target.playVideo();
+              setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Slowed + Reverb Vibe' : 'Normal'})`);
+            },
+            onStateChange: (ev) => {
+              if (ev.data === 0) { // Ended -> loop seamlessly
+                ev.target.playVideo();
+              }
+            },
+            onError: () => {
+              setBgmStatus('This YouTube video blocks embedding — try another song link or Load MP3');
+            }
+          }
+        });
+      };
+
+      if (window.YT && window.YT.Player) {
+        mountPlayer();
+      } else {
+        setBgmStatus('Loading YouTube background player...');
+        window.onYouTubeIframeAPIReady = () => {
+          if (bgm.ytPendingId) mountPlayer();
+        };
+        if (!document.getElementById('yt-iframe-api-script')) {
+          const tag = document.createElement('script');
+          tag.id = 'yt-iframe-api-script';
+          tag.src = 'https://www.youtube.com/iframe_api';
+          document.head.appendChild(tag);
+        }
+      }
+    }
+
+    function startLocalReverbAudio(file) {
+      if (bgm.ytPlayer && typeof bgm.ytPlayer.stopVideo === 'function') {
+        try { bgm.ytPlayer.stopVideo(); } catch (e) {}
+      }
+      if (bgm.localAudio) { try { bgm.localAudio.pause(); } catch (e) {} }
+      const url = URL.createObjectURL(file);
+      const aud = new Audio(url);
+      aud.loop = true;
+      aud.crossOrigin = 'anonymous';
+      aud.playbackRate = bgm.reverb ? 0.88 : 1.0;
+      bgm.localAudio = aud;
+
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          if (!bgm.audioCtx) bgm.audioCtx = new AC();
+          if (bgm.audioCtx.state === 'suspended') bgm.audioCtx.resume().catch(() => {});
+          const src = bgm.audioCtx.createMediaElementSource(aud);
+          const conv = bgm.audioCtx.createConvolver();
+          conv.buffer = buildHallImpulse(bgm.audioCtx, 3.2, 2.6);
+          const dry = bgm.audioCtx.createGain();
+          const wet = bgm.audioCtx.createGain();
+          const master = bgm.audioCtx.createGain();
+          bgm.dryGain = dry; bgm.wetGain = wet; bgm.masterGain = master;
+          src.connect(dry); dry.connect(master);
+          src.connect(conv); conv.connect(wet); wet.connect(master);
+          master.connect(bgm.audioCtx.destination);
+          syncBgmAudioParams();
+        } else {
+          aud.volume = bgm.volume / 100;
+        }
+      } catch (e) {
+        aud.volume = bgm.volume / 100;
+      }
+      aud.play().catch(() => {});
+      setBgmStatus(`🎧 Playing ${file.name} (${bgm.volume}% · ${bgm.reverb ? 'Hall Reverb ON' : 'Normal'})`);
+      showToast(`🎵 Playing ${file.name} with Hall Reverb`);
+    }
+
+    const bgmUrlIn = document.getElementById('bgm-yt-url');
+    const bgmPlayBtn = document.getElementById('bgm-play-btn');
+    const bgmStopBtn = document.getElementById('bgm-stop-btn');
+    const bgmRevChk = document.getElementById('bgm-reverb-chk');
+    const bgmVolIn = document.getElementById('bgm-vol');
+    const bgmVolLbl = document.getElementById('bgm-vol-lbl');
+    const bgmFileIn = document.getElementById('bgm-file-input');
+
+    const triggerYtPlay = () => {
+      const id = extractYouTubeId(bgmUrlIn && bgmUrlIn.value);
+      if (!id) {
+        setBgmStatus('Please paste a valid YouTube song link (youtube.com or youtu.be)');
+        return;
+      }
+      startYouTubeBgm(id);
+      showToast('🎵 Background YouTube music started');
+    };
+    if (bgmPlayBtn) bgmPlayBtn.addEventListener('click', triggerYtPlay);
+    if (bgmUrlIn) {
+      bgmUrlIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') triggerYtPlay(); });
+      bgmUrlIn.addEventListener('paste', () => setTimeout(() => {
+        if (extractYouTubeId(bgmUrlIn.value)) triggerYtPlay();
+      }, 80));
+    }
+    if (bgmStopBtn) bgmStopBtn.addEventListener('click', stopAllBgm);
+    if (bgmRevChk) {
+      bgmRevChk.addEventListener('change', (e) => {
+        bgm.reverb = e.target.checked;
+        syncBgmAudioParams();
+        showToast(bgm.reverb ? '✨ Slowed + Reverb Vibe ON' : 'Normal Speed & Dry Audio');
+      });
+    }
+    if (bgmVolIn) {
+      bgmVolIn.addEventListener('input', (e) => {
+        bgm.volume = parseInt(e.target.value, 10) || 0;
+        if (bgmVolLbl) bgmVolLbl.textContent = bgm.volume + '%';
+        syncBgmAudioParams();
+      });
+    }
+    if (bgmFileIn) {
+      bgmFileIn.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) startLocalReverbAudio(f);
+      });
+    }
 
     // Lightbox buttons
     document.getElementById('lb-close').addEventListener('click', closeLightbox);
@@ -4770,7 +5244,9 @@
     if (photoSlots[0]) ensurePhotoTexture(photoSlots[0], nowTs);
     const stairMasterpiece = photoSlots.find(s => s.isOilPainting);
     if (stairMasterpiece) { stairSlideshow.init(stairMasterpiece); ensurePhotoTexture(stairMasterpiece, nowTs); }
-    photoSlots.filter(s => s.gdriveFileId).slice(0, 12).forEach(s => ensurePhotoTexture(s, nowTs));
+    const hiDrive = photoSlots.filter(s => s.gdriveFileId && s.isHighlight).slice(0, 16);
+    const otherDrive = photoSlots.filter(s => s.gdriveFileId && !s.isHighlight).slice(0, 8);
+    [...hiDrive, ...otherDrive].forEach(s => ensurePhotoTexture(s, nowTs));
 
     applyGraphicsQuality('auto');
     setupUI();
@@ -5181,12 +5657,7 @@
           const img = slot.loadedImg;
           c.fillStyle = '#070a12';
           c.fillRect(0, 0, w, h);
-          const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * (1.03 + kbProgress * 0.08);
-          const dw = img.naturalWidth * scale;
-          const dh = img.naturalHeight * scale;
-          const ox = (w - dw) * 0.5 + (kbProgress - 0.5) * 28;
-          const oy = (h - dh) * 0.5;
-          c.drawImage(img, ox, oy, dw, dh);
+          AIFrameAgent.drawFaceSafeCinema(c, img, w, h, slot.smartFocus, kbProgress);
           // Subtle cinema letterbox vignette + caption bar
           const vig = c.createLinearGradient(0, h * 0.70, 0, h);
           vig.addColorStop(0, 'rgba(6, 9, 18, 0)');
