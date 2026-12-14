@@ -1,20 +1,16 @@
 const { getAccessToken, listFolderItems } = require('./_gdrive');
 
-// 20 Personal Galleries x 25 Photos = 500 Framed Photographs across 4 Floors!
 const FOLDER_MAP = [
-  // Floor 1 (Ground Rotunda)
   { key: '01_signature',    gal: 'signature-hall', start: 1,   end: 25  },
   { key: '02_childhood',    gal: 'childhood',      start: 26,  end: 50  },
   { key: '03_friends',      gal: 'friends',        start: 51,  end: 75  },
   { key: '04_travel',       gal: 'travel',         start: 76,  end: 100 },
   { key: '05_family',       gal: 'family',         start: 101, end: 125 },
-  // Floor 2 (Horizon Level)
   { key: '06_grand_cinema', gal: 'grand-cinema',   start: 126, end: 150 },
   { key: '07_adventures',   gal: 'adventures',     start: 151, end: 175 },
   { key: '08_portraits',    gal: 'portraits',      start: 176, end: 200 },
   { key: '09_celebrations', gal: 'celebrations',   start: 201, end: 225 },
   { key: '10_nightlife',    gal: 'nightlife',      start: 226, end: 250 },
-  // Floor 3 (Skyline Level)
   { key: '11_sky_gallery',  gal: 'sky-gallery',    start: 251, end: 275 },
   { key: '12_milestones',   gal: 'milestones',     start: 276, end: 300 },
   { key: '13_nature',       gal: 'nature',         start: 301, end: 325 },
@@ -22,54 +18,80 @@ const FOLDER_MAP = [
   { key: '15_favorites',    gal: 'favorites',      start: 351, end: 375 }
 ];
 
-module.exports = async function handler(req, res) {
-  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
+let warmManifestCache = null;
+let warmManifestExpiry = 0;
 
-  const rootId = process.env.GDRIVE_ROOT_FOLDER_ID;
-  if (!rootId) return res.status(200).json({ photos: [], note: 'GDRIVE_ROOT_FOLDER_ID not set yet' });
+async function buildManifest(rootId) {
+  const now = Date.now();
+  if (warmManifestCache && now < warmManifestExpiry) return warmManifestCache;
 
-  try {
-    const token = await getAccessToken();
-    const topFolders = await listFolderItems(rootId, token, true);
+  const token = await getAccessToken();
+  const topFolders = await listFolderItems(rootId, token, true);
 
-    // Supports flat 20 folders OR Floor_1 / Floor_2 / Floor_3 / Floor_4 subfolders
-    let allGalleryFolders = [];
-    for (const f of topFolders) {
-      const lower = f.name.toLowerCase();
-      if (lower.includes('floor') || lower.includes('ground') || lower.includes('level')) {
-        const sub = await listFolderItems(f.id, token, true);
-        allGalleryFolders.push(...sub);
-      } else {
-        allGalleryFolders.push(f);
-      }
+  const floorFolders = [];
+  const directFolders = [];
+  for (const f of topFolders) {
+    const lower = f.name.toLowerCase();
+    if (lower.includes('floor') || lower.includes('ground') || lower.includes('level')) {
+      floorFolders.push(f);
+    } else {
+      directFolders.push(f);
     }
+  }
+  const nestedLists = await Promise.all(
+    floorFolders.map(f => listFolderItems(f.id, token, true).catch(() => []))
+  );
+  const allGalleryFolders = [...directFolders, ...nestedLists.flat()];
 
-    const photos = [];
-    for (const cfg of FOLDER_MAP) {
-      const match = allGalleryFolders.find(f =>
-        f.name.toLowerCase().includes(cfg.key) ||
-        f.name.toLowerCase().includes(cfg.gal.replace('-', ' ')) ||
-        f.name.toLowerCase().includes(cfg.gal.replace('-', '_'))
-      );
-      if (!match) continue;
-      const imgs = await listFolderItems(match.id, token, false);
+  const galleryResults = await Promise.all(
+    FOLDER_MAP.map(async (cfg) => {
+      const match = allGalleryFolders.find(f => {
+        const ln = f.name.toLowerCase();
+        return ln.includes(cfg.key) ||
+          ln.includes(cfg.gal.replace('-', ' ')) ||
+          ln.includes(cfg.gal.replace('-', '_'));
+      });
+      if (!match) return [];
+      const imgs = await listFolderItems(match.id, token, false).catch(() => []);
+      const out = [];
       let slotN = cfg.start;
       for (const img of imgs) {
         if (slotN > cfg.end) break;
         const caption = img.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-        photos.push({
+        out.push({
           slotId: `slot_${String(slotN).padStart(3, '0')}`,
           galleryId: cfg.gal,
           fileId: img.id,
+          thumb: img.thumbnailLink || '',
           name: img.name,
           caption: caption || `${cfg.gal} #${slotN}`
         });
         slotN++;
       }
-    }
-    return res.status(200).json({ photos });
+      return out;
+    })
+  );
+
+  const photos = galleryResults.flat();
+  warmManifestCache = photos;
+  warmManifestExpiry = now + 60000;
+  return photos;
+}
+
+exports.handler = async function () {
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
+  };
+  const rootId = process.env.GDRIVE_ROOT_FOLDER_ID;
+  if (!rootId) {
+    return { statusCode: 200, headers, body: JSON.stringify({ photos: [], note: 'GDRIVE_ROOT_FOLDER_ID not set yet' }) };
+  }
+  try {
+    const photos = await buildManifest(rootId);
+    return { statusCode: 200, headers, body: JSON.stringify({ photos }) };
   } catch (err) {
-    return res.status(500).json({ error: err.message, photos: [] });
+    return { statusCode: 500, headers, body: JSON.stringify({ error: err.message, photos: [] }) };
   }
 };
