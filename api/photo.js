@@ -1,63 +1,44 @@
 const { getAccessToken } = require('./_gdrive');
 
-const SAFE_THUMB_RE = /^https:\/\/lh[0-9]*\.googleusercontent\.com\/[a-zA-Z0-9_\/.=&%-]+$/;
-
-exports.handler = async function (event) {
-  const qs = event.queryStringParameters || {};
-  const fileId = qs.id;
+module.exports = async function handler(req, res) {
+  const fileId = req.query && req.query.id;
   if (!fileId || !/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
-    return { statusCode: 400, body: 'Invalid file id' };
+    return res.status(400).send('Invalid file id');
   }
-  const rawThumb = typeof qs.t === 'string' ? qs.t : '';
   try {
+    const token = await getAccessToken();
+    const metaResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${fileId}?fields=size,mimeType,thumbnailLink`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const meta = metaResp.ok ? await metaResp.json() : {};
+    const fileSize = parseInt(meta.size || '0', 10);
+
     let imgResp = null;
-
-    if (rawThumb && SAFE_THUMB_RE.test(rawThumb)) {
-      const fastUrl = rawThumb.replace(/=s\d+$/, '=s900');
-      imgResp = await fetch(fastUrl);
+    // Fast HD 1200px wall preview (~100KB vs 3-4MB raw) for instant 3D museum loading
+    if (meta.thumbnailLink) {
+      const hdThumb = meta.thumbnailLink.replace(/=s\d+$/, '=s1200');
+      imgResp = await fetch(hdThumb);
+      if (!imgResp.ok) {
+        imgResp = await fetch(meta.thumbnailLink.replace(/=s\d+$/, '=s1600'));
+      }
     }
-
-    let meta = {};
-    if (!imgResp || !imgResp.ok) {
-      const token = await getAccessToken();
-      const metaResp = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${fileId}?fields=size,mimeType,thumbnailLink`,
+    // Fallback to raw media if thumbnailLink is unavailable and file <= 4.0MB
+    if ((!imgResp || !imgResp.ok) && (fileSize === 0 || fileSize <= 4000000)) {
+      imgResp = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      meta = metaResp.ok ? await metaResp.json() : {};
-      const fileSize = parseInt(meta.size || '0', 10);
-
-      if (meta.thumbnailLink) {
-        imgResp = await fetch(meta.thumbnailLink.replace(/=s\d+$/, '=s900'));
-        if (!imgResp.ok) {
-          imgResp = await fetch(meta.thumbnailLink.replace(/=s\d+$/, '=s1200'));
-        }
-      }
-      if ((!imgResp || !imgResp.ok) && (fileSize === 0 || fileSize <= 4000000)) {
-        imgResp = await fetch(
-          `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-      }
     }
-
-    if (!imgResp || !imgResp.ok) {
-      return { statusCode: 404, body: 'Image unavailable' };
-    }
+    if (!imgResp || !imgResp.ok) return res.status(404).send('Image unavailable');
 
     const buf = Buffer.from(await imgResp.arrayBuffer());
-    return {
-      statusCode: 200,
-      headers: {
-        'Content-Type': imgResp.headers.get('content-type') || meta.mimeType || 'image/jpeg',
-        'Access-Control-Allow-Origin': '*',
-        'X-Robots-Tag': 'noindex, nofollow',
-        'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable'
-      },
-      body: buf.toString('base64'),
-      isBase64Encoded: true
-    };
+    res.setHeader('Content-Type', imgResp.headers.get('content-type') || meta.mimeType || 'image/jpeg');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000');
+    return res.status(200).send(buf);
   } catch (err) {
-    return { statusCode: 500, body: 'Error loading image' };
+    return res.status(500).send('Error loading image');
   }
 };
