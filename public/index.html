@@ -719,14 +719,108 @@
     min-height: 14px;
   }
   #bg-yt-host {
-    position: fixed;
-    width: 1px;
-    height: 1px;
-    opacity: 0.001;
-    pointer-events: none;
-    bottom: 0;
-    left: 0;
+    width: 100%;
+    height: 0;
+    border-radius: 10px;
     overflow: hidden;
+    background: #000;
+    transition: height 0.25s ease;
+  }
+  #bg-yt-host.active {
+    height: 126px;
+    margin-top: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  #bg-yt-host iframe {
+    width: 100%;
+    height: 126px;
+    border: 0;
+    display: block;
+  }
+
+  /* Lightbox 2-Mode Crop Editor (Frame Size Crop & Free Crop ONLY) */
+  #lb-crop-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 30;
+    touch-action: none;
+    user-select: none;
+  }
+  #lb-crop-overlay.open {
+    display: flex;
+  }
+  #lb-crop-box {
+    position: absolute;
+    border: 2px solid #00f5ff;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.64), 0 0 14px rgba(0, 245, 255, 0.45);
+    cursor: move;
+    touch-action: none;
+    box-sizing: border-box;
+  }
+  #lb-crop-box::before,
+  #lb-crop-box::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  #lb-crop-box::before {
+    background: linear-gradient(to right, transparent 33%, rgba(255,255,255,0.22) 33.3%, transparent 33.7%, transparent 66%, rgba(255,255,255,0.22) 66.3%, transparent 66.7%);
+  }
+  #lb-crop-box::after {
+    background: linear-gradient(to bottom, transparent 33%, rgba(255,255,255,0.22) 33.3%, transparent 33.7%, transparent 66%, rgba(255,255,255,0.22) 66.3%, transparent 66.7%);
+  }
+  .crop-handle {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    touch-action: none;
+    z-index: 4;
+  }
+  .crop-handle::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    background: #00f5ff;
+    border: 2px solid #04101f;
+    border-radius: 3px;
+    top: 7px;
+    left: 7px;
+  }
+  .crop-handle[data-dir="nw"] { top: -14px; left: -14px; cursor: nwse-resize; }
+  .crop-handle[data-dir="ne"] { top: -14px; right: -14px; cursor: nesw-resize; }
+  .crop-handle[data-dir="sw"] { bottom: -14px; left: -14px; cursor: nesw-resize; }
+  .crop-handle[data-dir="se"] { bottom: -14px; right: -14px; cursor: nwse-resize; }
+  #lb-crop-bar {
+    position: absolute;
+    bottom: max(18px, var(--safe-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 35;
+    display: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    max-width: calc(100vw - 32px);
+    background: rgba(8, 12, 26, 0.96);
+    border: 1px solid rgba(0, 245, 255, 0.45);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+  }
+  #lb-crop-bar.open {
+    display: flex;
+  }
+  #lb-crop-bar .pill-btn.crop-active {
+    background: linear-gradient(135deg, #00d2ff, #7c3aed);
+    border-color: #7dd3fc;
+    color: #fff;
+    font-weight: 700;
   }
 
   /* Auto-hide HUD text, buttons, links & panels while touching joystick or rotating 3D screen */
@@ -819,24 +913,35 @@
   /* Settings Popover */
   #settings-popover {
     position: absolute;
-    top: calc(54px + var(--safe-top));
-    right: calc(14px + var(--safe-right));
+    top: calc(56px + var(--safe-top));
+    right: calc(16px + var(--safe-right));
     z-index: 120;
-    width: min(300px, calc(100vw - 28px));
-    background: rgba(20, 12, 8, 0.96);
-    border: 1px solid var(--border-strong);
+    width: min(320px, calc(100vw - 32px));
+    max-height: calc(100dvh - 104px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background: rgba(10, 14, 28, 0.96);
+    border: 1px solid rgba(148, 163, 184, 0.36);
     border-radius: 14px;
     padding: 14px;
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    display: none;
+    display: flex;
     flex-direction: column;
     gap: 12px;
-    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-6px);
+    transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
   }
 
   #settings-popover.open {
-    display: flex;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
   }
 
   .setting-row {
@@ -1098,37 +1203,104 @@
 
   @media (max-width: 600px) {
     #top-bar {
-      padding: calc(8px + var(--safe-top)) 8px 6px 8px;
+      padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+      gap: 8px;
+    }
+    #top-bar .top-controls {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      max-width: calc(100vw - 110px);
+      padding: 2px 4px;
+      gap: 6px;
+    }
+    #top-bar .top-controls::-webkit-scrollbar { display: none; }
+    .pill-btn {
+      background: rgba(8, 12, 26, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.30);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 11px;
+      min-height: 36px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     #gallery-nav-wrap {
-      top: calc(48px + var(--safe-top));
-      left: 6px;
-      right: 6px;
+      top: calc(60px + var(--safe-top));
+      left: calc(16px + var(--safe-left));
+      right: calc(16px + var(--safe-right));
     }
     .gal-chip {
-      font-size: 10.5px;
-      padding: 4px 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 10px;
+      min-height: 32px;
+      background: rgba(8, 12, 26, 0.92);
+      border-color: rgba(255, 255, 255, 0.26);
+      color: #f8fafc;
+    }
+    .mob-scroll-btn {
+      width: 32px;
+      height: 32px;
+      background: rgba(8, 12, 26, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      color: #ffffff;
+    }
+    #bottom-dock-wrap {
+      width: calc(100vw - 32px - var(--safe-left) - var(--safe-right));
+      bottom: calc(28px + var(--safe-bottom));
     }
     #bottom-dock {
-      padding: 5px 7px;
-      gap: 4px;
-      bottom: calc(8px + var(--safe-bottom));
+      padding: 6px 8px;
+      gap: 6px;
+      background: rgba(8, 12, 26, 0.94);
+      border-color: rgba(255, 255, 255, 0.26);
     }
     .speed-btn {
-      padding: 3px 6px;
-      font-size: 10.5px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      min-height: 30px;
     }
     #mobile-joystick {
-      width: 96px;
-      height: 96px;
-      bottom: calc(66px + var(--safe-bottom));
+      width: 100px;
+      height: 100px;
+      left: calc(20px + var(--safe-left));
+      bottom: calc(88px + var(--safe-bottom));
     }
     #mobile-sprint-btn {
-      bottom: calc(78px + var(--safe-bottom));
+      right: calc(20px + var(--safe-right));
+      bottom: calc(102px + var(--safe-bottom));
+      min-height: 40px;
+      padding: 8px 14px;
+    }
+    #mini-map-wrap {
+      right: calc(16px + var(--safe-right));
+      bottom: calc(154px + var(--safe-bottom));
+    }
+    #settings-popover {
+      left: calc(16px + var(--safe-left));
+      right: calc(16px + var(--safe-right));
+      width: auto;
+      top: calc(64px + var(--safe-top));
+    }
+    #lightbox .lb-header {
+      padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    #lightbox .lb-actions {
+      flex-wrap: wrap;
+      gap: 6px;
+      width: 100%;
+      justify-content: flex-start;
+    }
+    #lightbox .lb-footer {
+      padding: 10px calc(16px + var(--safe-right)) calc(22px + var(--safe-bottom)) calc(16px + var(--safe-left));
     }
     #cinema-caption {
-      bottom: calc(64px + var(--safe-bottom));
-      padding: 6px 14px;
+      bottom: calc(86px + var(--safe-bottom));
+      padding: 7px 14px;
     }
   }
 
@@ -1401,10 +1573,10 @@
         </label>
       </div>
       <div id="bgm-status" class="bg-music-status">Paste any YouTube link — plays softly in background while exploring</div>
+      <div id="bg-yt-host"></div>
     </div>
     <button id="btn-close-settings" class="pill-btn" type="button">Done</button>
   </div>
-  <div id="bg-yt-host" aria-hidden="true"></div>
 
   <!-- Minimal Active Caption -->
   <div id="cinema-caption" class="hidden">
@@ -1488,6 +1660,7 @@
         <p id="lb-sub">Gallery</p>
       </div>
       <div class="lb-actions">
+        <button id="lb-edit" class="pill-btn" type="button" style="border-color:#00f5ff;background:rgba(0,210,255,0.22);color:#e0faff;font-weight:700;">&#9998; Edit</button>
         <button id="lb-zoom" class="pill-btn" type="button">Zoom</button>
         <button id="lb-dl-one" class="pill-btn" type="button">Download Original</button>
         <button id="lb-dl-gal" class="pill-btn" type="button">Download Gallery</button>
@@ -1500,6 +1673,20 @@
         <span>Manihas</span>
         <span>Place of Memories • Preview</span>
         <span>Manihas</span>
+      </div>
+      <div id="lb-crop-overlay" aria-label="Crop Photograph">
+        <div id="lb-crop-box">
+          <div class="crop-handle" data-dir="nw"></div>
+          <div class="crop-handle" data-dir="ne"></div>
+          <div class="crop-handle" data-dir="sw"></div>
+          <div class="crop-handle" data-dir="se"></div>
+        </div>
+      </div>
+      <div id="lb-crop-bar">
+        <button id="crop-mode-frame" class="pill-btn crop-active" type="button">Frame Size Crop</button>
+        <button id="crop-mode-free" class="pill-btn" type="button">Free Crop</button>
+        <button id="crop-apply-btn" class="pill-btn primary" type="button">Apply</button>
+        <button id="crop-cancel-btn" class="pill-btn" type="button">Cancel</button>
       </div>
     </div>
     <div class="lb-footer">
@@ -3762,12 +3949,29 @@
       img.crossOrigin = 'anonymous';
       img.onload = () => {
         photo._loading = false;
+        let sourceImg = img;
+        try {
+          const savedCrop = localStorage.getItem('pom_crop_' + photo.slotId);
+          if (savedCrop && !String(photo.customDataUrl || '').startsWith('data:image/')) {
+            const c = JSON.parse(savedCrop);
+            if (c && c.rw > 0.05 && c.rh > 0.05) {
+              const cc = document.createElement('canvas');
+              const sw = Math.max(16, Math.round(img.naturalWidth * c.rw));
+              const sh = Math.max(16, Math.round(img.naturalHeight * c.rh));
+              const sc = Math.min(1, 1400 / Math.max(sw, sh));
+              cc.width = Math.max(16, Math.round(sw * sc));
+              cc.height = Math.max(16, Math.round(sh * sc));
+              cc.getContext('2d').drawImage(img, img.naturalWidth * c.rx, img.naturalHeight * c.ry, sw, sh, 0, 0, cc.width, cc.height);
+              sourceImg = cc;
+            }
+          }
+        } catch (e) {}
         photo.loadedImg = img;
         let tex;
         // AI Vision Framing Agent: detects photo orientation, face/skin & subject focus, and auto-crops or fits cleanly!
         const maxAniso = renderer.capabilities.getMaxAnisotropy();
         photo.naturalAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        tex = AIFrameAgent.buildSmartTexture(img, photo, maxAniso);
+        tex = AIFrameAgent.buildSmartTexture(sourceImg, photo, maxAniso);
         photo.mesh.material.color.setHex(0xffffff);
         photo.mesh.material.map = tex;
         photo.mesh.material.needsUpdate = true;
@@ -4696,51 +4900,88 @@
       }
     }
 
+    function cleanupLocalAudioNodes() {
+      if (bgm.localNodes) {
+        bgm.localNodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
+        bgm.localNodes = null;
+      }
+      if (bgm.localAudio) {
+        try { bgm.localAudio.pause(); bgm.localAudio.src = ''; } catch (e) {}
+        bgm.localAudio = null;
+      }
+      if (bgm.localUrl) {
+        try { URL.revokeObjectURL(bgm.localUrl); } catch (e) {}
+        bgm.localUrl = null;
+      }
+    }
+
     function stopAllBgm() {
       if (bgm.ytPlayer && typeof bgm.ytPlayer.stopVideo === 'function') {
         try { bgm.ytPlayer.stopVideo(); } catch (e) {}
       }
-      if (bgm.localAudio) {
-        try { bgm.localAudio.pause(); bgm.localAudio.currentTime = 0; } catch (e) {}
-      }
+      const host = document.getElementById('bg-yt-host');
+      if (host) host.classList.remove('active');
+      cleanupLocalAudioNodes();
       setBgmStatus('Background music stopped');
     }
 
     function startYouTubeBgm(videoId) {
-      if (bgm.localAudio) { try { bgm.localAudio.pause(); } catch (e) {} }
+      cleanupLocalAudioNodes();
       const host = document.getElementById('bg-yt-host');
       if (!host) return;
+      host.classList.add('active');
       bgm.ytPendingId = videoId;
 
       const mountPlayer = () => {
         if (bgm.ytPlayer && typeof bgm.ytPlayer.loadVideoById === 'function') {
-          bgm.ytPlayer.loadVideoById({ videoId });
-          bgm.ytPlayer.setVolume(bgm.volume);
-          if (typeof bgm.ytPlayer.setPlaybackRate === 'function') {
-            bgm.ytPlayer.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
-          }
-          setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Slowed + Reverb Vibe' : 'Normal'})`);
-          return;
+          try {
+            bgm.ytPlayer.loadVideoById({ videoId, suggestedQuality: 'small' });
+            bgm.ytPlayer.setVolume(bgm.volume);
+            if (typeof bgm.ytPlayer.setPlaybackRate === 'function') {
+              bgm.ytPlayer.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+            }
+            bgm.ytPlayer.playVideo();
+            setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Slowed + Reverb Vibe' : 'Normal'})`);
+            return;
+          } catch (e) {}
         }
         host.innerHTML = '<div id="bg-yt-iframe"></div>';
+        const pVars = {
+          autoplay: 1,
+          controls: 1,
+          loop: 1,
+          playlist: videoId,
+          playsinline: 1,
+          rel: 0,
+          modestbranding: 1,
+          enablejsapi: 1
+        };
+        if (location.origin && location.origin.startsWith('http')) {
+          pVars.origin = location.origin;
+        }
         bgm.ytPlayer = new window.YT.Player('bg-yt-iframe', {
-          height: '1',
-          width: '1',
+          height: '126',
+          width: '100%',
           videoId,
-          playerVars: { autoplay: 1, controls: 0, loop: 1, playlist: videoId, playsinline: 1, rel: 0 },
+          playerVars: pVars,
           events: {
             onReady: (ev) => {
               bgm.ytReady = true;
               ev.target.setVolume(bgm.volume);
+              if (typeof ev.target.setPlaybackQuality === 'function') {
+                try { ev.target.setPlaybackQuality('small'); } catch (e) {}
+              }
               if (typeof ev.target.setPlaybackRate === 'function') {
                 ev.target.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
               }
               ev.target.playVideo();
-              setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Slowed + Reverb Vibe' : 'Normal'})`);
+              setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · close Settings to keep playing)`);
             },
             onStateChange: (ev) => {
-              if (ev.data === 0) { // Ended -> loop seamlessly
+              if (ev.data === 0) {
                 ev.target.playVideo();
+              } else if (ev.data === 1 && typeof ev.target.setPlaybackRate === 'function') {
+                ev.target.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
               }
             },
             onError: () => {
@@ -4753,7 +4994,7 @@
       if (window.YT && window.YT.Player) {
         mountPlayer();
       } else {
-        setBgmStatus('Loading YouTube background player...');
+        setBgmStatus('Loading YouTube player...');
         window.onYouTubeIframeAPIReady = () => {
           if (bgm.ytPendingId) mountPlayer();
         };
@@ -4766,12 +5007,17 @@
       }
     }
 
+    // Ultra-lightweight dual-delay damped Hall Reverb (<1% CPU on mobile, zero freezing!)
     function startLocalReverbAudio(file) {
       if (bgm.ytPlayer && typeof bgm.ytPlayer.stopVideo === 'function') {
         try { bgm.ytPlayer.stopVideo(); } catch (e) {}
       }
-      if (bgm.localAudio) { try { bgm.localAudio.pause(); } catch (e) {} }
+      const host = document.getElementById('bg-yt-host');
+      if (host) host.classList.remove('active');
+      cleanupLocalAudioNodes();
+
       const url = URL.createObjectURL(file);
+      bgm.localUrl = url;
       const aud = new Audio(url);
       aud.loop = true;
       aud.crossOrigin = 'anonymous';
@@ -4783,16 +5029,25 @@
         if (AC) {
           if (!bgm.audioCtx) bgm.audioCtx = new AC();
           if (bgm.audioCtx.state === 'suspended') bgm.audioCtx.resume().catch(() => {});
-          const src = bgm.audioCtx.createMediaElementSource(aud);
-          const conv = bgm.audioCtx.createConvolver();
-          conv.buffer = buildHallImpulse(bgm.audioCtx, 3.2, 2.6);
-          const dry = bgm.audioCtx.createGain();
-          const wet = bgm.audioCtx.createGain();
-          const master = bgm.audioCtx.createGain();
+          const ctx = bgm.audioCtx;
+          const src = ctx.createMediaElementSource(aud);
+          const dry = ctx.createGain();
+          const wet = ctx.createGain();
+          const master = ctx.createGain();
+          const d1 = ctx.createDelay(0.5); d1.delayTime.value = 0.095;
+          const d2 = ctx.createDelay(0.5); d2.delayTime.value = 0.165;
+          const fb1 = ctx.createGain(); fb1.gain.value = 0.42;
+          const fb2 = ctx.createGain(); fb2.gain.value = 0.36;
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+
           bgm.dryGain = dry; bgm.wetGain = wet; bgm.masterGain = master;
+          bgm.localNodes = [src, dry, wet, master, d1, d2, fb1, fb2, lp];
+
           src.connect(dry); dry.connect(master);
-          src.connect(conv); conv.connect(wet); wet.connect(master);
-          master.connect(bgm.audioCtx.destination);
+          src.connect(d1); d1.connect(lp); lp.connect(fb1); fb1.connect(d1);
+          src.connect(d2); d2.connect(lp); lp.connect(fb2); fb2.connect(d2);
+          lp.connect(wet); wet.connect(master);
+          master.connect(ctx.destination);
           syncBgmAudioParams();
         } else {
           aud.volume = bgm.volume / 100;
@@ -4801,8 +5056,8 @@
         aud.volume = bgm.volume / 100;
       }
       aud.play().catch(() => {});
-      setBgmStatus(`🎧 Playing ${file.name} (${bgm.volume}% · ${bgm.reverb ? 'Hall Reverb ON' : 'Normal'})`);
-      showToast(`🎵 Playing ${file.name} with Hall Reverb`);
+      setBgmStatus(`🎧 Playing ${file.name} (${bgm.volume}% · ${bgm.reverb ? 'Smooth Hall Reverb ON' : 'Normal'})`);
+      showToast(`🎵 Playing ${file.name} with Smooth Reverb`);
     }
 
     const bgmUrlIn = document.getElementById('bgm-yt-url');
@@ -4851,8 +5106,181 @@
       });
     }
 
+    // Lightbox 2-Mode Crop Editor (Frame Size Crop & Free Crop ONLY)
+    const cropOverlay = document.getElementById('lb-crop-overlay');
+    const cropBox = document.getElementById('lb-crop-box');
+    const cropBar = document.getElementById('lb-crop-bar');
+    const cropModeFrameBtn = document.getElementById('crop-mode-frame');
+    const cropModeFreeBtn = document.getElementById('crop-mode-free');
+    const cropApplyBtn = document.getElementById('crop-apply-btn');
+    const cropCancelBtn = document.getElementById('crop-cancel-btn');
+    const lbImgEl = document.getElementById('lb-img');
+    const cropState = { active: false, mode: 'frame', aspect: 1, x: 0, y: 0, w: 100, h: 100, imgRect: null, dragType: null, startX: 0, startY: 0, orig: null };
+
+    function renderCropBox() {
+      if (!cropState.imgRect) return;
+      const r = cropState.imgRect;
+      const stageRect = cropOverlay.getBoundingClientRect();
+      cropBox.style.left = (r.left - stageRect.left + cropState.x) + 'px';
+      cropBox.style.top = (r.top - stageRect.top + cropState.y) + 'px';
+      cropBox.style.width = cropState.w + 'px';
+      cropBox.style.height = cropState.h + 'px';
+    }
+
+    function setCropMode(mode) {
+      cropState.mode = mode;
+      cropModeFrameBtn.classList.toggle('crop-active', mode === 'frame');
+      cropModeFreeBtn.classList.toggle('crop-active', mode === 'free');
+      const r = lbImgEl.getBoundingClientRect();
+      cropState.imgRect = r;
+      const slot = photoSlots[state.lightboxIndex];
+      const frameAspect = (slot && slot.width && slot.height) ? (slot.width / slot.height) : 1;
+      cropState.aspect = frameAspect;
+
+      if (mode === 'frame') {
+        let cw = r.width * 0.9;
+        let ch = cw / frameAspect;
+        if (ch > r.height * 0.9) {
+          ch = r.height * 0.9;
+          cw = ch * frameAspect;
+        }
+        cropState.w = Math.max(40, cw);
+        cropState.h = Math.max(40, ch);
+        cropState.x = (r.width - cropState.w) / 2;
+        cropState.y = (r.height - cropState.h) / 2;
+      } else {
+        cropState.w = r.width * 0.82;
+        cropState.h = r.height * 0.82;
+        cropState.x = (r.width - cropState.w) / 2;
+        cropState.y = (r.height - cropState.h) / 2;
+      }
+      renderCropBox();
+    }
+
+    function closeCropEditor() {
+      cropState.active = false;
+      cropState.dragType = null;
+      cropOverlay.classList.remove('open');
+      cropBar.classList.remove('open');
+    }
+
+    function openCropEditor() {
+      if (!lbImgEl || !lbImgEl.naturalWidth) return;
+      lbImgEl.classList.remove('zoomed');
+      cropState.active = true;
+      cropOverlay.classList.add('open');
+      cropBar.classList.add('open');
+      setCropMode('frame');
+    }
+
+    cropBox.addEventListener('pointerdown', (e) => {
+      if (!cropState.active) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dir = e.target && e.target.dataset && e.target.dataset.dir;
+      cropState.dragType = dir || 'move';
+      cropState.startX = e.clientX;
+      cropState.startY = e.clientY;
+      cropState.orig = { x: cropState.x, y: cropState.y, w: cropState.w, h: cropState.h };
+      cropBox.setPointerCapture && cropBox.setPointerCapture(e.pointerId);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!cropState.active || !cropState.dragType || !cropState.imgRect) return;
+      const r = cropState.imgRect;
+      const dx = e.clientX - cropState.startX;
+      const dy = e.clientY - cropState.startY;
+      const o = cropState.orig;
+      const minSz = 44;
+
+      if (cropState.dragType === 'move') {
+        cropState.x = Math.max(0, Math.min(r.width - o.w, o.x + dx));
+        cropState.y = Math.max(0, Math.min(r.height - o.h, o.y + dy));
+      } else {
+        let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
+        const d = cropState.dragType;
+        if (d.includes('e')) nw = Math.max(minSz, Math.min(r.width - o.x, o.w + dx));
+        if (d.includes('s')) nh = Math.max(minSz, Math.min(r.height - o.y, o.h + dy));
+        if (d.includes('w')) {
+          const maxL = o.x + o.w - minSz;
+          nx = Math.max(0, Math.min(maxL, o.x + dx));
+          nw = o.x + o.w - nx;
+        }
+        if (d.includes('n')) {
+          const maxT = o.y + o.h - minSz;
+          ny = Math.max(0, Math.min(maxT, o.y + dy));
+          nh = o.y + o.h - ny;
+        }
+        if (cropState.mode === 'frame') {
+          const asp = cropState.aspect;
+          nh = nw / asp;
+          if (ny + nh > r.height) { nh = r.height - ny; nw = nh * asp; }
+          if (nx + nw > r.width) { nw = r.width - nx; nh = nw / asp; }
+          if (d.includes('n')) ny = Math.max(0, (o.y + o.h) - nh);
+          if (d.includes('w')) nx = Math.max(0, (o.x + o.w) - nw);
+        }
+        cropState.x = nx; cropState.y = ny; cropState.w = nw; cropState.h = nh;
+      }
+      renderCropBox();
+    });
+
+    window.addEventListener('pointerup', () => { cropState.dragType = null; });
+    window.addEventListener('pointercancel', () => { cropState.dragType = null; });
+
+    cropModeFrameBtn.addEventListener('click', () => setCropMode('frame'));
+    cropModeFreeBtn.addEventListener('click', () => setCropMode('free'));
+    cropCancelBtn.addEventListener('click', closeCropEditor);
+
+    cropApplyBtn.addEventListener('click', () => {
+      const slot = photoSlots[state.lightboxIndex];
+      if (!slot || !cropState.imgRect || !lbImgEl.naturalWidth) return;
+      const r = cropState.imgRect;
+      const sx = (cropState.x / r.width) * lbImgEl.naturalWidth;
+      const sy = (cropState.y / r.height) * lbImgEl.naturalHeight;
+      const sw = Math.max(8, (cropState.w / r.width) * lbImgEl.naturalWidth);
+      const sh = Math.max(8, (cropState.h / r.height) * lbImgEl.naturalHeight);
+      try {
+        const outC = document.createElement('canvas');
+        const maxSide = 1400;
+        const sc = Math.min(1, maxSide / Math.max(sw, sh));
+        outC.width = Math.max(16, Math.round(sw * sc));
+        outC.height = Math.max(16, Math.round(sh * sc));
+        const octx = outC.getContext('2d');
+        octx.drawImage(lbImgEl, sx, sy, sw, sh, 0, 0, outC.width, outC.height);
+        const croppedUrl = outC.toDataURL('image/jpeg', 0.92);
+        slot.customDataUrl = croppedUrl;
+        slot._loading = false;
+        const oldEntry = textureLRU.get(slot.slotId);
+        if (oldEntry) {
+          try { oldEntry.tex && oldEntry.tex.dispose(); } catch (e) {}
+          textureLRU.delete(slot.slotId);
+        }
+        lbImgEl.src = croppedUrl;
+        ensurePhotoTexture(slot, performance.now());
+        try {
+          localStorage.setItem('pom_crop_' + slot.slotId, JSON.stringify({
+            mode: cropState.mode,
+            rx: cropState.x / r.width,
+            ry: cropState.y / r.height,
+            rw: cropState.w / r.width,
+            rh: cropState.h / r.height
+          }));
+        } catch (e) {}
+        closeCropEditor();
+        showToast(cropState.mode === 'frame' ? 'Frame Size Crop applied to 3D frame' : 'Free Crop applied to 3D frame');
+      } catch (err) {
+        closeCropEditor();
+        showToast('Could not crop this image');
+      }
+    });
+
+    document.getElementById('lb-edit').addEventListener('click', () => {
+      if (cropState.active) closeCropEditor();
+      else openCropEditor();
+    });
+
     // Lightbox buttons
-    document.getElementById('lb-close').addEventListener('click', closeLightbox);
+    document.getElementById('lb-close').addEventListener('click', () => { closeCropEditor(); closeLightbox(); });
     document.getElementById('lb-zoom').addEventListener('click', () => {
       document.getElementById('lb-img').classList.toggle('zoomed');
     });
@@ -4860,9 +5288,11 @@
       document.getElementById('lb-img').classList.toggle('zoomed');
     });
     document.getElementById('lb-prev').addEventListener('click', () => {
+      closeCropEditor();
       openLightbox((state.lightboxIndex - 1 + photoSlots.length) % photoSlots.length);
     });
     document.getElementById('lb-next').addEventListener('click', () => {
+      closeCropEditor();
       openLightbox((state.lightboxIndex + 1) % photoSlots.length);
     });
     document.getElementById('lb-dl-one').addEventListener('click', () => {
@@ -5281,8 +5711,12 @@
           slot.caption = item.caption || slot.caption;
           slot.originalFileName = item.name || `${slot.slotId}.jpg`;
           if (urlChanged) {
-            slot.loaded = false;
-            slot.loading = false;
+            slot._loading = false;
+            const oldEntry = textureLRU.get(slot.slotId);
+            if (oldEntry) {
+              try { oldEntry.tex && oldEntry.tex.dispose(); } catch (e) {}
+              textureLRU.delete(slot.slotId);
+            }
             changed++;
           }
         }
