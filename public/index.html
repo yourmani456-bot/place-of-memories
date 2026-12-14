@@ -729,6 +729,32 @@
     overflow: hidden;
   }
 
+  /* Auto-hide HUD text, buttons, links & panels while touching joystick or rotating 3D screen */
+  #top-bar, #gallery-nav-wrap, #bottom-dock-wrap, #mini-map-wrap,
+  #site-footer, #cinema-caption, #theater-360-hud, #entrance-banner {
+    transition: opacity 0.24s ease, transform 0.24s ease;
+  }
+  body.ui-touch-hidden #top-bar,
+  body.ui-touch-hidden #gallery-nav-wrap,
+  body.ui-touch-hidden #bottom-dock-wrap,
+  body.ui-touch-hidden #mini-map-wrap,
+  body.ui-touch-hidden #site-footer,
+  body.ui-touch-hidden #cinema-caption,
+  body.ui-touch-hidden #theater-360-hud,
+  body.ui-touch-hidden #entrance-banner,
+  body.ui-touch-hidden #settings-popover {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  body.ui-touch-hidden #top-bar,
+  body.ui-touch-hidden #gallery-nav-wrap {
+    transform: translateY(-10px);
+  }
+  body.ui-touch-hidden #bottom-dock-wrap,
+  body.ui-touch-hidden #site-footer {
+    transform: translateY(10px);
+  }
+
   #mobile-joystick {
     position: absolute;
     left: calc(18px + var(--safe-left));
@@ -4100,17 +4126,43 @@
     document.addEventListener('visibilitychange', () => setPrivacyBlur(document.hidden));
 
     // Dual-Thumb Independent Multi-Touch: Finger #1 moves on Joystick WHILE Finger #2 rotates the 3D camera!
+    // Auto-hides all HUD text, buttons & links while actively touching joystick or screen; reappears when released.
     let lookPointerId = null;
+    let uiHideRestoreTimer = null;
+    function updateTouchUIHide() {
+      const activeExplore = joyState.active || (lookPointerId !== null && !document.body.classList.contains('cinema-mode'));
+      if (activeExplore) {
+        if (uiHideRestoreTimer) { clearTimeout(uiHideRestoreTimer); uiHideRestoreTimer = null; }
+        document.body.classList.add('ui-touch-hidden');
+        const sp = document.getElementById('settings-popover');
+        if (sp && sp.classList.contains('open')) sp.classList.remove('open');
+      } else {
+        if (uiHideRestoreTimer) clearTimeout(uiHideRestoreTimer);
+        uiHideRestoreTimer = setTimeout(() => {
+          if (!joyState.active && lookPointerId === null) {
+            document.body.classList.remove('ui-touch-hidden');
+          }
+        }, 380);
+      }
+    }
+    window.addEventListener('blur', () => {
+      joyState.active = false;
+      lookPointerId = null;
+      isDragging = false;
+      document.body.classList.remove('ui-touch-hidden');
+    });
+
     const container = document.getElementById('canvas-container');
     container.addEventListener('pointerdown', (e) => {
       if (e.target.tagName !== 'CANVAS') return;
       if (lookPointerId !== null) return; // Already tracking a look finger
-      revealCinemaControlsTemporarily();
+      if (document.body.classList.contains('cinema-mode')) revealCinemaControlsTemporarily();
       lookPointerId = e.pointerId;
       isDragging = true;
       dragMoved = 0;
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
+      updateTouchUIHide();
     });
 
     window.addEventListener('pointermove', (e) => {
@@ -4137,6 +4189,7 @@
       }
       isDragging = false;
       lookPointerId = null;
+      updateTouchUIHide();
     };
     window.addEventListener('pointerup', endLookPointer);
     window.addEventListener('pointercancel', endLookPointer);
@@ -4153,6 +4206,7 @@
       joyState.active = true;
       joyState.id = t.identifier;
       updateJoystickFromTouch(t, joy, knob);
+      updateTouchUIHide();
     }, { passive: false });
 
     joy.addEventListener('touchmove', (e) => {
@@ -4172,6 +4226,7 @@
           joyState.dx = 0;
           joyState.dy = 0;
           knob.style.transform = 'translate(0px, 0px)';
+          updateTouchUIHide();
         }
       }
     };
@@ -5211,30 +5266,68 @@
         }
       }
     });
-    // Fetch live photo list from Google Drive via Vercel /api/manifest (skip in offline/sandbox previews)
+    // Instant-load museum: apply cached Drive manifest immediately + refresh live /api/manifest in background (works on Netlify & Vercel)
+    const applyManifestPhotos = (photosList) => {
+      if (!Array.isArray(photosList) || !photosList.length) return;
+      const nowT = performance.now();
+      let changed = 0;
+      photosList.forEach(item => {
+        const slot = photoSlots.find(s => s.slotId === item.slotId);
+        if (slot && item.fileId) {
+          const newUrl = `/api/photo?id=${encodeURIComponent(item.fileId)}`;
+          const urlChanged = slot.customDataUrl !== newUrl;
+          slot.gdriveFileId = item.fileId;
+          slot.customDataUrl = newUrl;
+          slot.caption = item.caption || slot.caption;
+          slot.originalFileName = item.name || `${slot.slotId}.jpg`;
+          if (urlChanged) {
+            slot.loaded = false;
+            slot.loading = false;
+            changed++;
+          }
+        }
+      });
+      if (changed > 0) {
+        const hiDrive = photoSlots.filter(s => s.gdriveFileId && s.isHighlight).slice(0, 14);
+        const nearDrive = photoSlots.filter(s => s.gdriveFileId && !s.isHighlight).slice(0, 8);
+        [...hiDrive, ...nearDrive].forEach(s => ensurePhotoTexture(s, nowT));
+        const stM = photoSlots.find(s => s.isOilPainting);
+        if (stM && typeof stairSlideshow !== 'undefined') stairSlideshow.init(stM);
+      }
+    };
+
     const _host = (location.hostname || '').toLowerCase();
     const _isSandbox = !_host || _host === 'null' || _host.includes('googleusercontent') || _host.includes('sandbox') || _host.includes('webcontainer');
     if (location.protocol.startsWith('http') && !_isSandbox) {
+      // 1) Instant hydrate from sessionStorage cache (0ms on reload)
       try {
-        const ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        const ft = ac ? setTimeout(() => ac.abort(), 2000) : null;
-        const resp = await fetch('/api/manifest', ac ? { signal: ac.signal } : undefined);
-        if (ft) clearTimeout(ft);
-        if (resp.ok) {
-          const data = await resp.json();
-          if (Array.isArray(data.photos)) {
-            data.photos.forEach(item => {
-              const slot = photoSlots.find(s => s.slotId === item.slotId);
-              if (slot && item.fileId) {
-                slot.gdriveFileId = item.fileId;
-                slot.customDataUrl = `/api/photo?id=${encodeURIComponent(item.fileId)}`;
-                slot.caption = item.caption || slot.caption;
-                slot.originalFileName = item.name || `${slot.slotId}.jpg`;
-              }
-            });
+        const cached = sessionStorage.getItem('pom_manifest_v1');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && Array.isArray(parsed.photos) && (Date.now() - (parsed.ts || 0) < 600000)) {
+            applyManifestPhotos(parsed.photos);
           }
         }
       } catch (e) {}
+
+      // 2) Non-blocking live fetch with 15s timeout + automatic 1-time retry (prevents cold-start misses)
+      const fetchLiveManifest = async (attempt = 1) => {
+        try {
+          const ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          const ft = ac ? setTimeout(() => ac.abort(), 15000) : null;
+          const resp = await fetch('/api/manifest', ac ? { signal: ac.signal } : undefined);
+          if (ft) clearTimeout(ft);
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const data = await resp.json();
+          if (Array.isArray(data.photos) && data.photos.length) {
+            applyManifestPhotos(data.photos);
+            try { sessionStorage.setItem('pom_manifest_v1', JSON.stringify({ ts: Date.now(), photos: data.photos })); } catch (e) {}
+          }
+        } catch (e) {
+          if (attempt < 2) setTimeout(() => fetchLiveManifest(attempt + 1), 1200);
+        }
+      };
+      fetchLiveManifest(1);
     }
 
 
