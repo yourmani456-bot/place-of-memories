@@ -263,11 +263,16 @@
     text-overflow: ellipsis;
   }
 
-  .top-actions {
+  .top-actions,
+  .top-mode-group,
+  .top-icon-group {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+  }
+  .top-mode-group {
+    margin-left: auto;
   }
 
   .pill-btn {
@@ -846,7 +851,7 @@
   }
   body.ui-touch-hidden #bottom-dock-wrap,
   body.ui-touch-hidden #site-footer {
-    transform: translateY(10px);
+    transform: translate(-50%, 10px);
   }
 
   #mobile-joystick {
@@ -1201,20 +1206,49 @@
     }
   }
 
-  @media (max-width: 600px) {
+  @media (max-width: 768px) {
     #top-bar {
+      flex-wrap: wrap;
+      row-gap: 8px;
+      column-gap: 8px;
       padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+    }
+    .brand-cluster {
+      order: 1;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .brand-title {
+      font-size: 13px;
+      letter-spacing: 0.08em;
+    }
+    .top-icon-group {
+      order: 2;
+      flex-shrink: 0;
       gap: 8px;
     }
-    #top-bar .top-controls {
+    .top-icon-group .icon-btn {
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
+      padding: 0;
+      font-size: 17px;
+      background: rgba(10, 16, 34, 0.96);
+      border: 1.5px solid rgba(0, 245, 255, 0.55);
+      color: #ffffff;
+    }
+    .top-mode-group {
+      order: 3;
+      width: 100%;
+      margin-left: 0;
+      justify-content: flex-start;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
-      max-width: calc(100vw - 110px);
-      padding: 2px 4px;
       gap: 6px;
+      padding-bottom: 2px;
     }
-    #top-bar .top-controls::-webkit-scrollbar { display: none; }
+    .top-mode-group::-webkit-scrollbar { display: none; }
     .pill-btn {
       background: rgba(8, 12, 26, 0.94);
       border: 1px solid rgba(255, 255, 255, 0.30);
@@ -1227,9 +1261,13 @@
       flex-shrink: 0;
     }
     #gallery-nav-wrap {
-      top: calc(60px + var(--safe-top));
+      top: calc(108px + var(--safe-top));
       left: calc(16px + var(--safe-left));
       right: calc(16px + var(--safe-right));
+    }
+    #entrance-banner {
+      top: calc(154px + var(--safe-top));
+      padding: 8px 16px;
     }
     .gal-chip {
       font-size: 11.5px;
@@ -1278,11 +1316,22 @@
       right: calc(16px + var(--safe-right));
       bottom: calc(154px + var(--safe-bottom));
     }
+    #mini-map-card {
+      max-width: 184px;
+    }
+    #theater-360-hud {
+      bottom: calc(154px + var(--safe-bottom));
+      width: calc(100vw - 32px);
+      border-radius: 16px;
+      padding: 8px 10px;
+      gap: 6px;
+    }
     #settings-popover {
       left: calc(16px + var(--safe-left));
       right: calc(16px + var(--safe-right));
       width: auto;
-      top: calc(64px + var(--safe-top));
+      top: calc(62px + var(--safe-top));
+      max-height: calc(100dvh - 100px);
     }
     #lightbox .lb-header {
       padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));
@@ -1496,11 +1545,13 @@
         <div class="brand-sub">Manihas</div>
       </div>
     </div>
-    <div class="top-actions">
+    <div class="top-mode-group">
       <button id="btn-cinema" class="pill-btn cinema-btn" type="button" title="Cinematic View with complete all-room flow and 3s pan/zoom sweep">Cinematic View</button>
       <button id="btn-auto" class="pill-btn" type="button" title="Auto Tour (Normal View)">Auto Tour</button>
       <button id="btn-manual" class="pill-btn active" type="button" title="Manual First-Person Exploration">Manual</button>
       <button id="btn-vibe" class="pill-btn vibe-btn" type="button" title="Switch Atmosphere Mode: Cyber / Club RGB / Royal Luxe [V]">⚡ Cyber</button>
+    </div>
+    <div class="top-icon-group">
       <button id="btn-fullscreen" class="pill-btn icon-btn" type="button" title="Toggle Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
       <button id="btn-settings" class="pill-btn icon-btn" type="button" title="Presentation Settings" aria-label="Settings">&#x2699;</button>
     </div>
@@ -1558,7 +1609,7 @@
       <div class="bg-music-row" style="justify-content:space-between;">
         <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ivory);cursor:pointer;">
           <input id="bgm-reverb-chk" type="checkbox" checked />
-          <span>✨ Slowed + Reverb Vibe</span>
+          <span>✨ Reverb Vibe</span>
         </label>
         <button id="bgm-stop-btn" class="pill-btn" type="button" style="padding:4px 9px;min-height:26px;font-size:11px;">⏹ Stop</button>
       </div>
@@ -4886,7 +4937,7 @@
         try {
           bgm.ytPlayer.setVolume(bgm.volume);
           if (typeof bgm.ytPlayer.setPlaybackRate === 'function') {
-            bgm.ytPlayer.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+            bgm.ytPlayer.setPlaybackRate(1.0);
           }
         } catch (e) {}
       }
@@ -4896,7 +4947,7 @@
         bgm.wetGain.gain.value = bgm.reverb ? 0.65 : 0.0;
       }
       if (bgm.localAudio) {
-        bgm.localAudio.playbackRate = bgm.reverb ? 0.88 : 1.0;
+        bgm.localAudio.playbackRate = 1.0;
       }
     }
 
@@ -4938,10 +4989,10 @@
             bgm.ytPlayer.loadVideoById({ videoId, suggestedQuality: 'small' });
             bgm.ytPlayer.setVolume(bgm.volume);
             if (typeof bgm.ytPlayer.setPlaybackRate === 'function') {
-              bgm.ytPlayer.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+              bgm.ytPlayer.setPlaybackRate(1.0);
             }
             bgm.ytPlayer.playVideo();
-            setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Slowed + Reverb Vibe' : 'Normal'})`);
+            setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · ${bgm.reverb ? 'Reverb Vibe' : 'Normal'})`);
             return;
           } catch (e) {}
         }
@@ -4972,7 +5023,7 @@
                 try { ev.target.setPlaybackQuality('small'); } catch (e) {}
               }
               if (typeof ev.target.setPlaybackRate === 'function') {
-                ev.target.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+                ev.target.setPlaybackRate(1.0);
               }
               ev.target.playVideo();
               setBgmStatus(`🎵 Playing YouTube (${bgm.volume}% · close Settings to keep playing)`);
@@ -4981,7 +5032,7 @@
               if (ev.data === 0) {
                 ev.target.playVideo();
               } else if (ev.data === 1 && typeof ev.target.setPlaybackRate === 'function') {
-                ev.target.setPlaybackRate(bgm.reverb ? 0.85 : 1.0);
+                ev.target.setPlaybackRate(1.0);
               }
             },
             onError: () => {
@@ -5021,7 +5072,7 @@
       const aud = new Audio(url);
       aud.loop = true;
       aud.crossOrigin = 'anonymous';
-      aud.playbackRate = bgm.reverb ? 0.88 : 1.0;
+      aud.playbackRate = 1.0;
       bgm.localAudio = aud;
 
       try {
@@ -5089,7 +5140,7 @@
       bgmRevChk.addEventListener('change', (e) => {
         bgm.reverb = e.target.checked;
         syncBgmAudioParams();
-        showToast(bgm.reverb ? '✨ Slowed + Reverb Vibe ON' : 'Normal Speed & Dry Audio');
+        showToast(bgm.reverb ? '✨ Reverb Vibe ON' : 'Dry Audio (Reverb OFF)');
       });
     }
     if (bgmVolIn) {
