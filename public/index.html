@@ -1569,8 +1569,8 @@
     <div class="setting-row">
       <label for="sel-tour-type">Tour Scope <span id="eta-label"></span></label>
       <select id="sel-tour-type">
+        <option value="complete" selected>Complete Tour (All Photographs)</option>
         <option value="highlights">Highlights Tour (Featured Memories)</option>
-        <option value="complete">Complete Tour (All Photographs)</option>
       </select>
     </div>
     <div class="setting-row">
@@ -3971,6 +3971,28 @@
     }
   };
 
+  // Smart 4-slot concurrent image queue prioritized by proximity to camera (prevents Vercel throttling & grey stalls!)
+  const _imgQueue = [];
+  let _imgInFlight = 0;
+  const MAX_CONCURRENT_IMGS = 4;
+
+  function _pumpImgQueue() {
+    if (_imgInFlight >= MAX_CONCURRENT_IMGS || !_imgQueue.length) return;
+    _imgQueue.sort((a, b) => {
+      const da = Math.hypot((a.photo.x || 0) - player.x, ((a.photo.floor || 0) * 9 - player.y) * 2.5, (a.photo.z || 0) - player.z);
+      const db = Math.hypot((b.photo.x || 0) - player.x, ((b.photo.floor || 0) * 9 - player.y) * 2.5, (b.photo.z || 0) - player.z);
+      return da - db;
+    });
+    while (_imgInFlight < MAX_CONCURRENT_IMGS && _imgQueue.length) {
+      const job = _imgQueue.shift();
+      _imgInFlight++;
+      job.start(() => {
+        _imgInFlight = Math.max(0, _imgInFlight - 1);
+        _pumpImgQueue();
+      });
+    }
+  }
+
   function ensurePhotoTexture(photo, now) {
     if (photo.isOilPainting && stairSlideshow.texture) {
       if (photo.customDataUrl && !photo._videoRegistered && !photo._loading) {
@@ -3996,10 +4018,18 @@
     if (photo.customDataUrl) {
       if (photo._loading) return;
       photo._loading = true;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        photo._loading = false;
+      if (!photo.mesh.material.map) {
+        photo.mesh.material.color.setHex(0x2a2118);
+        photo.mesh.material.needsUpdate = true;
+      }
+      _imgQueue.push({
+        photo,
+        start: (done) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            photo._loading = false;
+            done();
         let sourceImg = img;
         try {
           const savedCrop = localStorage.getItem('pom_crop_' + photo.slotId);
@@ -4038,10 +4068,14 @@
         stairSlideshow.registerImage(photo, img);
         evictOldTextures();
       };
-      img.onerror = () => {
-        photo._loading = false;
-      };
-      img.src = photo.customDataUrl;
+          img.onerror = () => {
+            photo._loading = false;
+            done();
+          };
+          img.src = photo.customDataUrl;
+        }
+      });
+      _pumpImgQueue();
     } else {
       const canvas = generateSampleArtworkCanvas(photo);
       const tex = new THREE.CanvasTexture(canvas);
@@ -4117,7 +4151,7 @@
     playing: false,
     speed: 1.0,
     holdSeconds: 5.0,
-    tourType: 'highlights', // 'highlights' | 'complete'
+    tourType: 'complete', // 'highlights' | 'complete'
     quality: 'auto',
     headBob: false,
     tourQueue: [],
@@ -4132,11 +4166,55 @@
     lightboxIndex: -1
   };
 
+  function orderRoomCircular(items, gid) {
+    if (!items || items.length <= 1) return items || [];
+    const isRotunda = (gid === 'signature-hall' || gid === 'grand-cinema' || gid === 'sky-gallery');
+    const entryHero = items[0];
+    const rest = items.slice(1);
+
+    if (isRotunda) {
+      // 1) Entry #1 first
+      // 2) Outer walls in one unbroken clockwise circle starting from Left-Side Door (West -> North -> East -> South)
+      const westWall  = rest.filter(p => p.x < -17).sort((a, b) => b.z - a.z);
+      const northWall = rest.filter(p => p.z < -32 && Math.abs(p.x) <= 17).sort((a, b) => a.x - b.x);
+      const eastWall  = rest.filter(p => p.x > 17).sort((a, b) => a.z - b.z);
+      const southWall = rest.filter(p => p.z > 32 && Math.abs(p.x) <= 17).sort((a, b) => b.x - a.x);
+      // 3) All 8 Pillars right after the walls in one smooth loop (Left 4 front-to-back -> Right 4 back-to-front)
+      const leftPillars  = rest.filter(p => p.x < -10 && p.x > -17 && Math.abs(p.z) <= 32).sort((a, b) => b.z - a.z);
+      const rightPillars = rest.filter(p => p.x > 10 && p.x < 17 && Math.abs(p.z) <= 32).sort((a, b) => a.z - b.z);
+      const ordered = [entryHero, ...westWall, ...northWall, ...eastWall, ...southWall, ...leftPillars, ...rightPillars];
+      const seen = new Set(ordered.map(p => p.slotId));
+      rest.forEach(p => { if (!seen.has(p.slotId)) ordered.push(p); });
+      return ordered;
+    }
+
+    // Wing Rooms: compute exact room center (cx, cz)
+    const xs = items.map(p => p.x);
+    const zs = items.map(p => p.z);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const isWestWing = cx < 0;
+    // Start right beside the left side of the entrance doorway and circle clockwise to the right side of the doorway
+    const startAng = isWestWing ? 0.02 : (Math.PI + 0.02);
+    const cwAngle = (p) => {
+      const a = Math.atan2(p.z - cz, p.x - cx);
+      return ((a - startAng) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    };
+
+    // Separate Perimeter Walls from Center Exhibition Island / Pillars
+    const isIsland = (p) => Math.abs(p.x - cx) <= 7.5 && Math.abs(p.z - cz) <= 3.5;
+    const wallFrames = rest.filter(p => !isIsland(p)).sort((a, b) => cwAngle(a) - cwAngle(b));
+    const islandFrames = rest.filter(p => isIsland(p)).sort((a, b) => cwAngle(a) - cwAngle(b));
+
+    return [entryHero, ...wallFrames, ...islandFrames];
+  }
+
   function getTourOrderSlots(type) {
     const order = GALLERIES.map(g => g.id);
     const list = [];
     order.forEach(gid => {
-      const items = photoSlots.filter(p => p.galleryId === gid);
+      const raw = photoSlots.filter(p => p.galleryId === gid);
+      const items = orderRoomCircular(raw, gid);
       if (type === 'complete') {
         list.push(...items);
       } else {
@@ -5755,7 +5833,7 @@
       photosList.forEach(item => {
         const slot = photoSlots.find(s => s.slotId === item.slotId);
         if (slot && item.fileId) {
-          const newUrl = `/api/photo?id=${encodeURIComponent(item.fileId)}`;
+          const newUrl = `/api/photo?id=${encodeURIComponent(item.fileId)}${item.thumb ? '&t=' + encodeURIComponent(item.thumb) : ''}`;
           const urlChanged = slot.customDataUrl !== newUrl;
           slot.gdriveFileId = item.fileId;
           slot.customDataUrl = newUrl;
@@ -5786,7 +5864,7 @@
     if (location.protocol.startsWith('http') && !_isSandbox) {
       // 1) Instant hydrate from sessionStorage cache (0ms on reload)
       try {
-        const cached = sessionStorage.getItem('pom_manifest_v1');
+        const cached = sessionStorage.getItem('pom_manifest_v2');
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && Array.isArray(parsed.photos) && (Date.now() - (parsed.ts || 0) < 600000)) {
@@ -5806,7 +5884,7 @@
           const data = await resp.json();
           if (Array.isArray(data.photos) && data.photos.length) {
             applyManifestPhotos(data.photos);
-            try { sessionStorage.setItem('pom_manifest_v1', JSON.stringify({ ts: Date.now(), photos: data.photos })); } catch (e) {}
+            try { sessionStorage.setItem('pom_manifest_v2', JSON.stringify({ ts: Date.now(), photos: data.photos })); } catch (e) {}
           }
         } catch (e) {
           if (attempt < 2) setTimeout(() => fetchLiveManifest(attempt + 1), 1200);
